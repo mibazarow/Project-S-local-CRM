@@ -41,8 +41,8 @@ ureq = { version = "2.12", default-features = false, features = ["json", "tls"] 
 # first online build work offline.
 ort = { version = "=2.0.0-rc.14", optional = true }
 tokenizers = { version = "0.22", optional = true }
-# sha256 verification of downloaded model files (ort-backend only)
-sha2 = { version = "0.10", optional = true }
+# sha256: model-file verification plus the prompt-prefix hash (agent/prompt_prefix.rs)
+sha2 = "0.10"
 chrono = { version = "0.4.45", features = ["serde"] }
 chrono-tz = "0.10.4"
 cron = "0.17.0"
@@ -76,7 +76,7 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 # build gets this feature via tauri.conf.json build.features.
 default = ["ort-backend"]
 # ureq TLS is now a default feature, so this feature only adds the ONNX stack.
-ort-backend = ["dep:ort", "dep:tokenizers", "dep:sha2"]
+ort-backend = ["dep:ort", "dep:tokenizers"]
 
 [patch.crates-io]
 esaxx-rs = { path = "../vendor/esaxx-rs" }

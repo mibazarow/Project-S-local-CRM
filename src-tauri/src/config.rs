@@ -151,6 +151,14 @@ impl LlmConfig {
         window.clamp(1, max.max(1))
     }
 
+    // Stable key of the endpoint the calibration ledger is bucketed by: the
+    // active provider id, or the legacy base URL when no profile is selected.
+    pub fn provider_key(&self) -> String {
+        self.active()
+            .map(|p| p.id.clone())
+            .unwrap_or_else(|| self.base_url.clone())
+    }
+
     // Effective vision support for building model turns: the manual override
     // wins, otherwise the cached probe result; unknown means "do not send
     // images" (the UI warns the user via get_vision_status).
@@ -238,6 +246,9 @@ pub struct AppConfig {
     // Whole-UI scale as a percentage (Q.md item 4). Only the six shipped steps
     // are valid; read_config normalizes anything else to 100.
     pub ui_scale_percent: u32,
+    // Tool-output pruning for the model-facing projection (B1.4):
+    // "off" | "reactive" | "always" | "auto". Unknown values mean "auto".
+    pub tool_output_pruning: String,
 }
 
 // The only UI scale steps the settings control offers. Anything else on disk is
@@ -265,6 +276,7 @@ impl Default for AppConfig {
             backup_interval_days: 1,
             backup_keep: 7,
             ui_scale_percent: DEFAULT_UI_SCALE_PERCENT,
+            tool_output_pruning: "auto".into(),
         }
     }
 }

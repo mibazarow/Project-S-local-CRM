@@ -537,6 +537,9 @@ pub fn identity_block(conn: &Connection) -> Result<String> {
     );
     let style = crate::style::instruction_block(conn)?;
     if !style.is_empty() {
+        // B1.1: the style block has its own ceiling, clipped honestly.
+        let (style, _) =
+            crate::agent::prompt_budget::clip(&style, crate::agent::prompt_budget::STYLE_CHARS);
         block.push('\n');
         block.push_str(&style);
     }
@@ -550,14 +553,36 @@ pub fn identity_block(conn: &Connection) -> Result<String> {
 // Identity records never appear here: they ride the stable identity block.
 // Empty string when nothing matches, so the section can be dropped from the
 // block entirely.
+#[cfg(test)]
 pub fn relevant_records(conn: &Connection, project_id: Option<i64>, query: &str) -> Result<String> {
+    Ok(relevant_records_with_budget(conn, project_id, query)?.0)
+}
+
+// What the memory block actually cost (B1.2/B2.4): how many ranked records
+// were taken, how many tokens the block became, and how many candidates the
+// budget dropped. Without these numbers a half-full block looks complete.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryBudget {
+    pub records: usize,
+    pub tokens: usize,
+    pub omitted: usize,
+}
+
+pub fn relevant_records_with_budget(
+    conn: &Connection,
+    project_id: Option<i64>,
+    query: &str,
+) -> Result<(String, MemoryBudget)> {
     let embedder = embedder_for(conn);
     // Headroom beyond the block cap so the project-boosted record survives
     // the truncation even when many records match.
     let records = search_with(conn, embedder.as_ref(), query, MAX_BLOCK_RECORDS * 2, project_id)?;
+    let candidates = records.len();
 
     let mut lines = String::new();
     let mut chars = 0usize;
+    let mut taken = 0usize;
     for record in records {
         if lines.lines().count() >= MAX_BLOCK_RECORDS {
             break;
@@ -572,12 +597,30 @@ pub fn relevant_records(conn: &Connection, project_id: Option<i64>, query: &str)
             break;
         }
         chars += line.chars().count();
+        taken += 1;
         lines.push_str(&line);
     }
+    let omitted = candidates.saturating_sub(taken);
     if lines.is_empty() {
-        return Ok(String::new());
+        return Ok((
+            String::new(),
+            MemoryBudget { records: 0, tokens: 0, omitted },
+        ));
     }
-    Ok(format!("{RECORDS_HEADER}\n{}", lines.trim_end()))
+    // Honest tail (B1.1): a memory block cut by the budget says so.
+    if omitted > 0 {
+        lines.push_str(&format!(
+            "{}\n",
+            crate::agent::prompt_budget::omitted_line(omitted, "записей")
+        ));
+    }
+    let body = format!("{RECORDS_HEADER}\n{}", lines.trim_end());
+    let budget = MemoryBudget {
+        records: taken,
+        tokens: crate::chat::context::estimate_text_tokens(&body),
+        omitted,
+    };
+    Ok((body, budget))
 }
 
 // FactExtractor (SPEC 6.3): before a chat range disappears into a checkpoint
@@ -1587,8 +1630,14 @@ mod tests {
 
         let records = relevant_records(&conn, Some(project.id), "кофе").unwrap();
         assert!(records.contains("факт про этот проект кофе [this project]"));
-        assert!(records.lines().count() <= 1 + MAX_BLOCK_RECORDS, "record cap exceeded");
-        assert!(records.chars().count() <= RECORDS_HEADER.chars().count() + 1 + MAX_BLOCK_CHARS);
+        // The cap counts records; the honest "…ещё N записей не показано"
+        // tail is one extra line on top of it.
+        assert!(records.lines().count() <= 2 + MAX_BLOCK_RECORDS, "record cap exceeded");
+        assert!(records.contains("не показано"), "{records}");
+        assert!(
+            records.chars().count()
+                <= RECORDS_HEADER.chars().count() + 1 + MAX_BLOCK_CHARS + 80
+        );
 
         // the same record is not marked for a different (or no) project
         let records = relevant_records(&conn, None, "факт про этот").unwrap();

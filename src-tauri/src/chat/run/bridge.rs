@@ -218,7 +218,11 @@ fn run_agent_inner(
         volatile_block,
         mut catalog,
         notes_root,
+        memory_budget,
     } = bridge;
+    // Prompt-assembly stopwatch (B1.2): reported as `prep_ms`, so a slow
+    // start is visible in the log instead of guessed at.
+    let prep_started = std::time::Instant::now();
     // Wall clock of the whole run: the repeat detector's complexity input
     // (SPEC 6.2 Q20); a run of 2+ minutes is complex whatever its tool mix.
     let started = std::time::Instant::now();
@@ -276,7 +280,28 @@ fn run_agent_inner(
     // Build the model-facing transcript with checkpoint compaction (SPEC 4.6,
     // 6.4). The window is the active model's own value when configured, with
     // the global `contextWindow` as the legacy fallback.
-    let context_window = llm_cfg.effective_context_window(&params.model);
+    //
+    // Prefix hash (B1.5) and calibration (B1.3): the hash covers exactly the
+    // cacheable part (system prompt + tool schemas in catalog order), and the
+    // measured/estimated ratio for that same envelope scales the window the
+    // compaction trigger sees. The heuristic itself is never rewritten — only
+    // its output is scaled.
+    let provider_key = llm_cfg.provider_key();
+    let model_id = params.model.clone();
+    let prefix_hash = crate::agent::prompt_prefix::hash(&system_prompt, &catalog.to_specs());
+    let (ratio, drift) = {
+        let guard = lock_recover(&thread_state.db);
+        match guard.as_ref() {
+            Some(conn) => (
+                crate::agent::calibration::scale(conn, &provider_key, &model_id, &prefix_hash)
+                    .unwrap_or(1.0),
+                crate::agent::calibration::drift(conn, &provider_key, &model_id).unwrap_or(0.0),
+            ),
+            None => (1.0, 0.0),
+        }
+    };
+    let raw_window = llm_cfg.effective_context_window(&params.model);
+    let context_window = ((raw_window as f64) / ratio).round().max(1.0) as u64;
     let ctx = {
         let guard = lock_recover(&thread_state.db);
         let conn = guard.as_ref().ok_or(AppError::NotConfigured)?;
@@ -318,6 +343,23 @@ fn run_agent_inner(
         );
     }
 
+    // The honest "how much went in" line (B1.2), written before the first
+    // model request of this run.
+    crate::agent::prep_log::PrepReport {
+        prep_ms: prep_started.elapsed().as_millis(),
+        prompt_chars: crate::agent::prep_log::message_chars(&ctx.messages),
+        messages: ctx.messages.len(),
+        estimate_tokens: context::estimate_tokens(&ctx.messages),
+        prefix_hash: prefix_hash.clone(),
+        memory_records: memory_budget.records,
+        memory_tokens: memory_budget.tokens,
+        memory_omitted: memory_budget.omitted,
+        ratio,
+        drift,
+        cached_tokens: None,
+    }
+    .log(wd);
+
     let mut agent_state = agent_loop::AgentState {
         backend: &client,
         catalog: &mut catalog,
@@ -332,9 +374,16 @@ fn run_agent_inner(
             let _ = confirmer_app.emit("agent-confirmation", payload);
         }),
     };
+    // Pruning (B1.4) works on the model-facing view only: the rows written by
+    // on_message stay full, so the stored transcript and the UI are intact.
+    let messages = crate::agent::tool_output_pruner::prune(
+        ctx.messages,
+        crate::agent::tool_output_pruner::Mode::parse(&app_cfg.tool_output_pruning),
+        Some(context_window as usize),
+    );
     let config = agent_loop::AgentRunConfig {
         scope,
-        messages: ctx.messages,
+        messages,
         max_steps: MAX_STEPS,
         limits: agent_loop::RunLimits::default(),
         // Full autopilot (SPEC 5.2) short-circuits the confirmation queue.
@@ -419,6 +468,28 @@ fn run_agent_inner(
     // Release the closure's borrow of tool_names before reading them below.
     drop(emit);
     let result = result?;
+    // Calibration ledger (B1.3): every round's (measured, estimated, envelope)
+    // sample is stored; failures are ignored — this is measurement, not logic.
+    {
+        let guard = lock_recover(&thread_state.db);
+        if let Some(conn) = guard.as_ref() {
+            let _ = crate::agent::calibration::record(
+                conn,
+                &provider_key,
+                &model_id,
+                &result.calibration,
+            );
+        }
+    }
+    // Provider report next to the prefix hash (B1.5) and the loop-guard repeat
+    // counter (B3.4).
+    crate::agent::prep_log::log_usage(
+        wd,
+        &prefix_hash,
+        result.usage.as_ref().map(|u| u.prompt_tokens),
+        result.usage.as_ref().and_then(|u| u.cached_tokens()),
+    );
+    crate::agent::prep_log::log_run_end(wd, result.steps, result.repeats, &result.finish_reason);
     let guard = lock_recover(&thread_state.db);
     if let Some(conn) = guard.as_ref() {
         // The chat may be gone by the end of the run: the agent deleted its

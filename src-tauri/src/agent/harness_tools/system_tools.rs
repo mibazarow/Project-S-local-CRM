@@ -854,6 +854,10 @@ mod tests {
     #[test]
     fn fs_watch_returns_an_empty_list_for_a_quiet_folder() {
         let wd = temp_test_dir("sys-watch-quiet");
+        // macOS FSEvents replays the creation of the folder we are about to
+        // watch when it happened moments ago; let the stream settle first so
+        // "quiet folder" really means quiet.
+        std::thread::sleep(Duration::from_millis(500));
         let started = Instant::now();
         let r = FsWatchTool
             .execute(&json!({ "path": ".", "timeout_secs": 1 }), &ctx_with_wd(&wd))

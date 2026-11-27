@@ -181,6 +181,10 @@ pub fn build_context(
         let transcript = render_transcript_capped(expired, transcript_cap);
         match summarize(backend, params, &transcript) {
             Ok(summary) => {
+                // B1.1: a checkpoint block has a ceiling too; the clip is
+                // line-aligned and states how much was dropped.
+                let summary =
+                    crate::agent::prompt_budget::clip(&summary, crate::agent::prompt_budget::CHECKPOINT_CHARS).0;
                 conn.execute(
                     "INSERT INTO summaries (chat_id, up_to_position, summary, created_at)
                      VALUES (?1, ?2, ?3, datetime('now','localtime'))",

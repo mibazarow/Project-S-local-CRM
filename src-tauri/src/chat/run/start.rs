@@ -47,6 +47,9 @@ pub(crate) struct RunBridge {
     // Canonical Notes/ vault root for notes-agent runs (None otherwise):
     // handed to the notes tools through ToolCtx.notes_root.
     pub notes_root: Option<PathBuf>,
+    // What the memory block cost in this run (B1.2/B2.4): records taken,
+    // tokens, omitted — logged with every request, never inferred later.
+    pub memory_budget: memory::MemoryBudget,
 }
 
 // MCP/built-in name collisions stay visible as hidden, not UNKNOWN
@@ -77,7 +80,7 @@ pub fn start_project_run(
         return Err(AppError::Invalid("message text is empty".into()));
     }
     let wd = state.working_dir()?;
-    let (chat_id, project, brief, memory_records, related_line) = {
+    let (chat_id, project, brief, memory_records, memory_budget, related_line) = {
         let guard = lock_recover(&state.db);
         let conn = guard.as_ref().ok_or(AppError::NotConfigured)?;
         let project = projects::get_project(conn, project_id)?;
@@ -91,12 +94,13 @@ pub fn start_project_run(
         // query-relevant memory records are volatile: they ride the
         // [Context] block of the fresh user turn, never the system prompt.
         let brief = crate::brief::get_brief(conn, project_id)?;
-        let memory_records = memory::relevant_records(conn, Some(project_id), text)?;
+        let (memory_records, memory_budget) =
+            memory::relevant_records_with_budget(conn, Some(project_id), text)?;
         // One short "Related" line for the entities linked to this project
         // (links slice); empty when nothing is linked, so volatile_block
         // drops the section.
         let related_line = crate::links::context_line(conn, "project", &project_id.to_string(), 8);
-        (chat_id, project, brief, memory_records, related_line)
+        (chat_id, project, brief, memory_records, memory_budget, related_line)
     };
 
     // The catalog is built BEFORE the prompt so the generated tool block
@@ -129,6 +133,7 @@ pub fn start_project_run(
             volatile_block,
             catalog,
             notes_root: None,
+            memory_budget,
         },
     );
     Ok(chat_id)

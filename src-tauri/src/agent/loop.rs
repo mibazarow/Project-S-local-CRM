@@ -118,6 +118,12 @@ pub struct AgentRunResult {
     pub steps: usize,
     // Thinking trace of the run, accumulated across rounds.
     pub reasoning: Option<String>,
+    // Provider usage of the last round (None when the provider reported none).
+    pub usage: Option<crate::llm::Usage>,
+    // (measured, estimated, envelope) pairs for the calibration ledger (B1.3).
+    pub calibration: Vec<super::calibration::Sample>,
+    // Identical-call repeats observed by the loop guard (B3.4).
+    pub repeats: usize,
 }
 
 pub struct AgentState<'a> {

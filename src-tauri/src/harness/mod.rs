@@ -416,7 +416,7 @@ pub fn run_session_on(
         return Err(AppError::Invalid("message text is empty".into()));
     }
     let wd = state.working_dir()?;
-    let (chat_id, needs_title, memory_records) = {
+    let (chat_id, needs_title, memory_records, memory_budget) = {
         let chat_id = session_chat_id(conn, session_id)?;
         let needs_title = session_needs_title(conn, session_id)?;
         touch_session(conn, session_id)?;
@@ -425,8 +425,9 @@ pub fn run_session_on(
         attachments::save_message_attachments(conn, user_message.id, attachments_in)?;
         // Harness runs carry no project: memory records are global, matched
         // against the fresh user turn, and ride the volatile [Context] block.
-        let memory_records = crate::memory::relevant_records(conn, None, text)?;
-        (chat_id, needs_title, memory_records)
+        let (memory_records, memory_budget) =
+            crate::memory::relevant_records_with_budget(conn, None, text)?;
+        (chat_id, needs_title, memory_records, memory_budget)
     };
     if needs_title {
         // Auto-title from this first user turn, off the run path (own thread
@@ -455,6 +456,7 @@ pub fn run_session_on(
             volatile_block,
             catalog,
             notes_root: None,
+            memory_budget,
         },
     );
     Ok(chat_id)

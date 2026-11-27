@@ -1,5 +1,6 @@
 // System prompts for the agent runs (SPEC 4.6, 5.2). The project prompt is
 // intentionally short and factual; the owner reviews the exact wording.
+use super::prompt_budget::{self, omitted_line};
 use crate::projects::ProjectDto;
 
 // Compact skills block for the system prompt (SPEC 6.2): one
@@ -10,11 +11,24 @@ pub fn skills_prompt_block(skills: &[(String, String)]) -> String {
     if skills.is_empty() {
         return String::new();
     }
+    // Budgeted as a list (B1.1): whole entries only, each shortened to one
+    // line's worth, and an honest tail when the block is cut.
+    let entries: Vec<String> = skills
+        .iter()
+        .map(|(name, description)| format!("- {name} — {description}"))
+        .collect();
+    let (kept, omitted) =
+        prompt_budget::clip_list(&entries, prompt_budget::SKILLS_CHARS, prompt_budget::ENTRY_CHARS);
     let mut out = String::from(
         "\n\nAvailable skills (short list; the full skill text is loaded by the skill tool by name — read it before applying):\n",
     );
-    for (name, description) in skills {
-        out.push_str(&format!("- {name} — {description}\n"));
+    for entry in kept {
+        out.push_str(&entry);
+        out.push('\n');
+    }
+    if omitted > 0 {
+        out.push_str(&omitted_line(omitted, "строк"));
+        out.push('\n');
     }
     out.trim_end().to_string()
 }
@@ -35,7 +49,7 @@ pub fn project_system_prompt(
     skills: &[(String, String)],
     tools_block: &str,
 ) -> String {
-    let base = format!(
+    let instructions = format!(
         "You are the agent of project \"{name}\" in the Project-S CRM. The project lives in the folder {path}; \
 all paths in tools are relative to the project root.\n\
 \n\
@@ -46,8 +60,6 @@ You run this project: you hold its context, retell the course of work from the c
 files and tasks, maintain the access file datas.md, and answer the user from the project materials. \
 The current project brief and the relevant global-memory records arrive in the [Context] block \
 of each user message.\n\
-\n\
-{tools_block}\n\
 \n\
 Rules:\n\
 - do not invent file or task contents: search and read first;\n\
@@ -64,7 +76,10 @@ answer to the user; if the work is impossible or interrupted — action=stop wit
         name = project.name,
         path = project.path
     );
-    base + &skills_prompt_block(skills)
+    // B1.1: the always-on instruction block has a ceiling; clipping is
+    // line-aligned and ends with an honest "…ещё N" line.
+    let (instructions, _) = prompt_budget::clip(&instructions, prompt_budget::PROJECT_INSTRUCTIONS_CHARS);
+    format!("{instructions}\n\n{tools_block}") + &skills_prompt_block(skills)
 }
 
 // Harness agent (SPEC 5.2): one general computer-control agent, no presets in
@@ -73,7 +88,7 @@ answer to the user; if the work is impossible or interrupted — action=stop wit
 // generated tools block names the whole catalog (lazy schemas), so the
 // prompt itself only carries the rules that hold regardless of tool set.
 pub fn harness_system_prompt(skills: &[(String, String)], tools_block: &str) -> String {
-    let base = format!(
+    let instructions = format!(
         "You are the Project-S harness agent: you control the computer on user requests \
 and can set schedules (one-time and recurring) that fire while the app is open.\n\
 \n\
@@ -85,8 +100,6 @@ and artifacts there unless the user explicitly names another path. Paths outside
 require user confirmation.\n\
 \n\
 Temporary files — only in Harness/tmp/: do not use the system /tmp; create subfolders per task.\n\
-\n\
-{tools_block}\n\
 \n\
 Rules:\n\
 - do not invent file contents or command results: read and verify first;\n\
@@ -104,7 +117,8 @@ gender-neutral phrasing;\n\
 - end every answer with a finish_task call: action=finish, answer — the final answer \
 to the user; if the work is impossible or interrupted — action=stop with the reason in answer."
     );
-    base + &skills_prompt_block(skills)
+    let (instructions, _) = prompt_budget::clip(&instructions, prompt_budget::PROJECT_INSTRUCTIONS_CHARS);
+    format!("{instructions}\n\n{tools_block}") + &skills_prompt_block(skills)
 }
 
 // Notes agent (SPEC notes chat slice): one continuous chat over the personal
@@ -113,7 +127,7 @@ to the user; if the work is impossible or interrupted — action=stop with the r
 // [Context] block of the fresh user turn; the agent must still read/search
 // before quoting.
 pub fn notes_system_prompt(skills: &[(String, String)], tools_block: &str) -> String {
-    let base = format!(
+    let instructions = format!(
         "You are the Project-S notes agent. These are the user's PERSONAL NOTES \
 (a Markdown vault in the Notes/ folder of the working directory). Help the user \
 find, connect, summarize and write notes. A current vault summary arrives in the \
@@ -121,8 +135,6 @@ find, connect, summarize and write notes. A current vault summary arrives in the
 \n\
 Always respond to the user in Russian (correct, natural Russian). Do not translate product names, \
 technical terms, file names, or quoted content.\n\
-\n\
-{tools_block}\n\
 \n\
 Rules:\n\
 - never invent note contents: read or search the notes first;\n\
@@ -137,7 +149,8 @@ gender-neutral phrasing;\n\
 - end every answer with a finish_task call: action=finish, answer — the final \
 answer to the user; if the work is impossible or interrupted — action=stop with the reason in answer."
     );
-    base + &skills_prompt_block(skills)
+    let (instructions, _) = prompt_budget::clip(&instructions, prompt_budget::PROJECT_INSTRUCTIONS_CHARS);
+    format!("{instructions}\n\n{tools_block}") + &skills_prompt_block(skills)
 }
 
 #[cfg(test)]

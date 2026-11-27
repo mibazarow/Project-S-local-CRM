@@ -55,7 +55,7 @@ pub fn run_notes_chat(
     super::fs::ensure(&wd)?;
     // canonical root: the tools' containment compares canonical paths.
     let notes_root = super::fs::vault_root(&wd)?;
-    let (chat_id, memory_records) = {
+    let (chat_id, memory_records, memory_budget) = {
         let guard = lock_recover(&state.db);
         let conn = guard.as_ref().ok_or(AppError::NotConfigured)?;
         let chat_id = ensure_notes_chat(conn)?;
@@ -73,8 +73,9 @@ pub fn run_notes_chat(
             None,
         )?;
         crate::attachments::save_message_attachments(conn, user_message.id, attachments_in)?;
-        let memory_records = crate::memory::relevant_records(conn, None, text)?;
-        (chat_id, memory_records)
+        let (memory_records, memory_budget) =
+            crate::memory::relevant_records_with_budget(conn, None, text)?;
+        (chat_id, memory_records, memory_budget)
     };
 
     // Catalog first, prompt second: the generated tool block must cover the
@@ -101,6 +102,7 @@ pub fn run_notes_chat(
             volatile_block,
             catalog,
             notes_root: Some(notes_root),
+            memory_budget,
         },
     );
     Ok(chat_id)

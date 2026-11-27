@@ -19,3 +19,23 @@ pub(super) fn migrate_v41(conn: &Connection) -> Result<()> {
     }
     Ok(())
 }
+
+/// token_calibration (B1.3): one row per provider response — measured prompt
+/// tokens vs the local estimate, tied to the request-envelope hash. Additive;
+/// nothing else is touched.
+pub(super) fn migrate_v42(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS token_calibration (
+            id INTEGER PRIMARY KEY,
+            provider_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            envelope_hash TEXT NOT NULL,
+            measured INTEGER NOT NULL,
+            estimated INTEGER NOT NULL,
+            at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_token_calibration_pair
+            ON token_calibration (provider_id, model, id);",
+    )?;
+    Ok(())
+}

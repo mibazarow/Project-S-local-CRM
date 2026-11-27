@@ -11,7 +11,7 @@ use crate::agent::result::ToolResult;
 use crate::agent::tool::ToolCtx;
 use crate::confirm::Confirmer;
 use crate::error::Result;
-use crate::llm::{sanitize_tool_history, ChatEvent, ChatMessage, ChatOutcome, ToolCall};
+use crate::llm::{sanitize_tool_history, ChatEvent, ChatMessage, ChatOutcome, Role, ToolCall};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
@@ -128,6 +128,13 @@ pub(super) struct Run {
     round_reasoning: Option<String>,
     // Guard state, all per-run: each guard fires at most once.
     pub(super) guards: GuardState,
+    // Provider usage of the last round and the (measured, estimated, envelope)
+    // samples of every round, for the calibration ledger (B1.3).
+    pub(super) last_usage: Option<crate::llm::Usage>,
+    pub(super) samples: Vec<crate::agent::calibration::Sample>,
+    // Prefix hash of the request this round sent (system prompt + tool
+    // schemas), recorded with each calibration sample.
+    round_prefix_hash: String,
 }
 
 // Guard bookkeeping shared by the FalseSuccess / NoAttempt / Loop guards.
@@ -139,6 +146,8 @@ pub(super) struct GuardState {
     false_success_nudged: bool,
     pub(super) loop_nudged: bool,
     no_attempt_nudged: bool,
+    // Identical-call repeats seen this run (B3.4 log counter).
+    pub(super) repeats: usize,
 }
 
 impl Run {
@@ -177,7 +186,11 @@ impl Run {
                 false_success_nudged: false,
                 loop_nudged: false,
                 no_attempt_nudged: false,
+                repeats: 0,
             },
+            last_usage: None,
+            samples: Vec::new(),
+            round_prefix_hash: String::new(),
         }
     }
 
@@ -202,6 +215,15 @@ impl Run {
         hooks: &mut H,
     ) -> Result<ChatOutcome> {
         let specs = state.catalog.to_specs();
+        // The cacheable prefix of this exact request: system prompt plus the
+        // schemas about to be sent. Stored for the calibration sample (B1.3).
+        let system = self
+            .messages
+            .iter()
+            .find(|m| m.role == Role::System)
+            .and_then(|m| m.text_content())
+            .unwrap_or_default();
+        self.round_prefix_hash = crate::agent::prompt_prefix::hash(system, &specs);
         let mut on_event = |ev: ChatEvent| match ev {
             ChatEvent::Delta(text) => {
                 self.watchdog.note_progress();
@@ -278,6 +300,16 @@ impl Run {
         }
         if let Some(content) = outcome.content.as_deref().filter(|c| !c.trim().is_empty()) {
             self.fallback = content.to_string();
+        }
+        // Calibration (B1.3): the prompt estimate of exactly the messages the
+        // round sent, paired with the provider's measured prompt tokens.
+        if let Some(usage) = outcome.usage.as_ref() {
+            self.last_usage = Some(usage.clone());
+            self.samples.push(crate::agent::calibration::Sample {
+                measured: usage.prompt_tokens,
+                estimated: crate::chat::context::estimate_tokens(&self.messages),
+                envelope_hash: self.round_prefix_hash.clone(),
+            });
         }
         self.round_reasoning = round_reasoning;
     }
@@ -426,6 +458,7 @@ impl Run {
         let sig = call_signature(tc, envelope_json);
         if Some(sig) == self.guards.last_call_sig {
             self.guards.repeat_count += 1;
+            self.guards.repeats += 1;
         } else {
             self.guards.last_call_sig = Some(sig);
             self.guards.repeat_count = 1;
@@ -498,6 +531,9 @@ impl Run {
             finish_reason: reason.into(),
             steps,
             reasoning: self.reasoning.clone(),
+            usage: self.last_usage.clone(),
+            calibration: self.samples.clone(),
+            repeats: self.guards.repeats,
         }
     }
 }

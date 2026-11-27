@@ -290,6 +290,24 @@ pub struct Usage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub total_tokens: u64,
+    // Provider prompt-cache report (OpenAI-compatible gateways). Absent for
+    // providers that do not cache or do not report it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens_details: Option<PromptTokensDetails>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PromptTokensDetails {
+    #[serde(default)]
+    pub cached_tokens: Option<u64>,
+}
+
+impl Usage {
+    // Tokens served from the provider's prompt cache, when reported (B1.5:
+    // the prefix hash is only useful next to this number).
+    pub fn cached_tokens(&self) -> Option<u64> {
+        self.prompt_tokens_details.as_ref()?.cached_tokens
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

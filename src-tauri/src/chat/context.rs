@@ -24,15 +24,17 @@ mod volatile;
 pub use compact::build_context;
 pub use volatile::volatile_block;
 pub(crate) use summarize::render_transcript_capped;
-// Reached only from tests: the context tests below use the token estimator and
-// the summary header, the memory FactExtractor tests use the summarizer cap.
-// The rest (ContextOutcome, KEEP_TAIL_PERCENT, CONTEXT_BLOCK_PREFIX) stay `pub`
-// inside the module family — no caller outside references them, so they are not
-// re-exported (a `pub use` of an unreferenced name trips unused_imports).
+// The token estimator is part of the public surface: the prep log and the
+// memory budget report both need the same Cyrillic-aware numbers the
+// compaction trigger uses.
+pub use estimate::{estimate_text_tokens, estimate_tokens};
+// Reached only from tests: the context tests below use the summary header, the
+// memory FactExtractor tests use the summarizer cap. The rest (ContextOutcome,
+// KEEP_TAIL_PERCENT, CONTEXT_BLOCK_PREFIX) stay `pub` inside the module family
+// — no caller outside references them, so they are not re-exported (a `pub
+// use` of an unreferenced name trips unused_imports).
 #[cfg(test)]
 pub(crate) use compact::SUMMARY_PREFIX;
-#[cfg(test)]
-pub(crate) use estimate::{estimate_text_tokens, estimate_tokens};
 #[cfg(test)]
 pub(crate) use summarize::SUMMARIZER_MAX_CHARS;
 
