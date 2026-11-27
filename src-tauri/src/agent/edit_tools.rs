@@ -126,6 +126,11 @@ impl Tool for EditFileTool {
                 format!("{} is a directory", path.display()),
             ));
         }
+        // B3.2: never edit by marker a file the agent has not read (or whose
+        // on-disk state moved on since the read).
+        if let Some(msg) = crate::agent::read_ledger::check_read(ctx, &path) {
+            return Ok(ToolResult::err(ToolErrorCode::ExecutionError, msg));
+        }
         let bytes = match fs::read(&path) {
             Ok(b) => b,
             Err(e) => return Ok(io_fail(&path, &e)),

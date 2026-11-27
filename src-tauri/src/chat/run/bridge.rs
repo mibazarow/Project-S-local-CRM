@@ -354,6 +354,7 @@ fn run_agent_inner(
         memory_records: memory_budget.records,
         memory_tokens: memory_budget.tokens,
         memory_omitted: memory_budget.omitted,
+        memory_omitted_by_area: memory_budget.omitted_by_area.clone(),
         ratio,
         drift,
         cached_tokens: None,

@@ -132,7 +132,7 @@ pub fn prune(
     let mut out = messages;
     for index in plan.stubs {
         if let Some(content) = out[index].text_content() {
-            out[index].content = Some(MessageContent::Text(stub_for(&content)));
+            out[index].content = Some(MessageContent::Text(stub_for(content)));
         }
     }
     out

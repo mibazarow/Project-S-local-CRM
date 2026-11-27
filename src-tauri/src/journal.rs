@@ -1,7 +1,8 @@
 // Run/tool journal (SPEC 3.3 "Settings/logs — журнал запусков и tool-calls").
-// The feature is switched off (JOURNAL_ENABLED = false): log_event is a no-op
-// and retention pruning is skipped. mask_secrets stays in use by the
-// git/ssh/bash tools.
+// Every tool call of every run kind is appended to Settings/logs as a masked
+// JSONL line (B4.1), readable back by day through `read_day`; retention
+// pruning runs at startup. mask_secrets is also used by the git/ssh/bash
+// tools.
 use crate::error::Result;
 use crate::sync_util::lock_recover;
 use chrono::{Local, NaiveDate};
@@ -15,9 +16,11 @@ const PREVIEW_CHARS: usize = 240;
 const FILE_PREFIX: &str = "runs-";
 const FILE_SUFFIX: &str = ".jsonl";
 
-// Master switch for the run journal: when false, nothing is ever written to
-// Settings/logs and prune never deletes anything.
-const JOURNAL_ENABLED: bool = false;
+// Master switch for the run journal. On (B4.1): every tool call of every run
+// kind is appended to Settings/logs as a masked JSONL line, and retention
+// pruning runs at startup. Values are masked and previews capped before
+// anything is written (see `preview` / `mask_secrets`).
+const JOURNAL_ENABLED: bool = true;
 
 // Which run a journal line belongs to: project chat, harness session, or a
 // schedule firing (SPEC 5.3).
@@ -152,6 +155,28 @@ impl Journal {
     pub fn prune_old(&self, days: u32) -> Result<usize> {
         self.prune(Local::now().date_naive(), days)
     }
+
+    // B4.1: reads the journal of one day (YYYY-MM-DD) back as records, oldest
+    // first. A day without a file is an empty list, not an error.
+    pub fn read_day(&self, date: &str) -> Result<Vec<Value>> {
+        if !is_date(date) {
+            return Err(crate::error::AppError::Invalid(format!(
+                "date must be YYYY-MM-DD, got \"{date}\""
+            )));
+        }
+        let path = self.inner.dir.join(format!("{FILE_PREFIX}{date}{FILE_SUFFIX}"));
+        let Ok(text) = fs::read_to_string(&path) else {
+            return Ok(Vec::new());
+        };
+        Ok(text
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .collect())
+    }
+}
+
+fn is_date(date: &str) -> bool {
+    date.len() == 10 && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
 }
 
 // Short, masked preview of tool args/results for one journal line.
@@ -307,29 +332,51 @@ mod tests {
     }
 
     #[test]
-    fn log_event_is_a_noop_when_journal_disabled() {
-        let dir = temp_test_dir("journal-disabled-lines");
+    fn log_event_writes_a_masked_line_that_read_day_returns() {
+        let dir = temp_test_dir("journal-writes-lines");
         let journal = Journal::open(&dir).unwrap();
         journal
             .log_event(
                 &run_info(),
                 2,
-                "fs_write_text",
-                false,
-                Some("denied_by_user"),
+                "git_commit",
+                true,
+                None,
                 12,
-                &json!({ "rel_path": "a.md", "apiKey": "sk-abc123def456", "content": "x".repeat(500) }),
-                &json!({ "ok": false, "error": { "code": "denied_by_user" } }),
+                &json!({ "message": "ok", "apiKey": "sk-abc123def456" }),
+                &json!({ "ok": true }),
             )
             .unwrap();
         journal
             .log_event(&run_info(), 3, "finish_task", true, None, 1, &json!({}), &json!({"ok": true}))
             .unwrap();
-        assert_eq!(
-            fs::read_dir(&dir).unwrap().count(),
-            0,
-            "no run-log files are written while the journal is disabled"
-        );
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let entries = journal.read_day(&today).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["tool"], "git_commit");
+        assert_eq!(entries[0]["step"], 2);
+        // Secrets never reach the file.
+        let raw = fs::read_to_string(
+            fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .find(|e| e.file_name().to_string_lossy().starts_with(FILE_PREFIX))
+                .unwrap()
+                .path(),
+        )
+        .unwrap();
+        assert!(!raw.contains("sk-abc123def456"), "{raw}");
+        assert!(raw.contains("***"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn read_day_rejects_a_bad_date_and_returns_empty_for_a_missing_day() {
+        let dir = temp_test_dir("journal-read-day");
+        let journal = Journal::open(&dir).unwrap();
+        assert!(journal.read_day("2026-13-99").is_err());
+        assert!(journal.read_day("../../etc/passwd").is_err());
+        assert!(journal.read_day("2020-01-01").unwrap().is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -350,8 +397,8 @@ mod tests {
     }
 
     #[test]
-    fn prune_is_skipped_when_journal_disabled() {
-        let dir = temp_test_dir("journal-disabled-prune");
+    fn prune_removes_files_older_than_the_retention_window() {
+        let dir = temp_test_dir("journal-prune");
         let journal = Journal::open(&dir).unwrap();
         for date in ["2026-09-01", "2026-10-03", "2026-10-15"] {
             fs::write(dir.join(format!("runs-{date}.jsonl")), "{}\n").unwrap();
@@ -359,8 +406,9 @@ mod tests {
         fs::write(dir.join("other.log"), "keep").unwrap();
 
         let today = NaiveDate::from_ymd_opt(2026, 10, 16).unwrap();
-        assert_eq!(journal.prune(today, 14).unwrap(), 0, "pruning is skipped while disabled");
-        assert!(dir.join("runs-2026-09-01.jsonl").is_file());
+        // Cutoff is 2026-10-02: only the 09-01 file is older.
+        assert_eq!(journal.prune(today, 14).unwrap(), 1);
+        assert!(!dir.join("runs-2026-09-01.jsonl").is_file());
         assert!(dir.join("runs-2026-10-03.jsonl").is_file());
         assert!(dir.join("runs-2026-10-15.jsonl").is_file());
         assert!(dir.join("other.log").is_file());

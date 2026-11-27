@@ -121,29 +121,62 @@ pub fn default_thinking_level() -> String {
 pub const DEFAULT_MODEL_CONTEXT_WINDOW: u64 = 100_000;
 pub const MAX_UNREPORTED_CONTEXT_WINDOW: u64 = 250_000;
 
+// Which source produced the effective window (B5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContextWindowSource {
+    Manual,
+    Provider,
+    Default,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextWindowResolution {
+    pub tokens: u64,
+    pub source: ContextWindowSource,
+}
+
 impl LlmConfig {
     // Provider-reported maximum for a model, when known.
     pub fn reported_max_context(&self, model: &str) -> Option<u64> {
         self.model_context_max.get(model).copied().filter(|v| *v > 0)
     }
 
-    // Effective context window for the active model: its per-model entry when
-    // present, then the provider-reported maximum, then the 100k default. The
-    // legacy global `contextWindow` is kept on disk for compatibility but no
-    // longer drives the effective window.
+    // Where the effective window came from (B5.2), so the UI can label the
+    // number instead of showing two different ones on one screen.
+    pub fn resolve_context_window(&self, model: &str) -> ContextWindowResolution {
+        // Manual always wins — even over a lower provider-reported maximum.
+        // A person may know the gateway under-reports; the only backend
+        // guard left is the 250k ceiling for the "unreported" case.
+        if let Some(manual) = self.model_context_windows.get(model).copied().filter(|v| *v > 0) {
+            return ContextWindowResolution {
+                tokens: manual.clamp(1, MAX_UNREPORTED_CONTEXT_WINDOW),
+                source: ContextWindowSource::Manual,
+            };
+        }
+        if let Some(reported) = self.reported_max_context(model) {
+            return ContextWindowResolution {
+                tokens: reported.max(1),
+                source: ContextWindowSource::Provider,
+            };
+        }
+        ContextWindowResolution {
+            tokens: DEFAULT_MODEL_CONTEXT_WINDOW,
+            source: ContextWindowSource::Default,
+        }
+    }
+
+    // Effective context window for the active model (see resolve_context_window).
     pub fn effective_context_window(&self, model: &str) -> u64 {
-        let window = self
-            .model_context_windows
-            .get(model)
-            .copied()
-            .filter(|v| *v > 0)
-            .or_else(|| self.reported_max_context(model))
-            .unwrap_or(DEFAULT_MODEL_CONTEXT_WINDOW);
-        self.clamp_context_window(model, window)
+        self.resolve_context_window(model).tokens
     }
 
     // Backend clamp: never above the reported maximum, and never above 250k
     // when the provider did not report one; always at least one token.
+    // Kept for callers that need to sanitize a value; the effective-window
+    // resolution above no longer routes manual values through it (B5.2).
+    #[allow(dead_code)]
     pub fn clamp_context_window(&self, model: &str, window: u64) -> u64 {
         let max = self
             .reported_max_context(model)
@@ -751,16 +784,16 @@ mod tests {
     }
 
     #[test]
-    fn per_model_context_window_wins_and_is_clamped_to_the_reported_max() {
+    fn per_model_context_window_wins_over_the_reported_max() {
         let cfg: LlmConfig = serde_json::from_value(json!({
             "baseUrl": "b", "model": "m", "contextWindow": 240000,
             "modelContextWindows": { "m": 300000, "other": 50000 },
             "modelContextMax": { "m": 128000 },
         }))
         .unwrap();
-        // Per-model entry wins over the default and cannot exceed the
-        // provider-reported maximum.
-        assert_eq!(cfg.effective_context_window("m"), 128000);
+        // B5.2: the manual number always wins, even above a lower reported
+        // maximum; it is capped only by the 250k unreported ceiling.
+        assert_eq!(cfg.effective_context_window("m"), MAX_UNREPORTED_CONTEXT_WINDOW);
         assert_eq!(cfg.effective_context_window("other"), 50000);
         // No entry: the 100k default, not the legacy global contextWindow.
         let fallback: LlmConfig = serde_json::from_value(json!({
@@ -774,6 +807,33 @@ mod tests {
             serde_json::from_value(json!({ "baseUrl": "b", "model": "m", "contextWindow": 65536 }))
                 .unwrap();
         assert_eq!(legacy.effective_context_window("m"), 100_000);
+    }
+
+    // Acceptance B5.2: a manual 245000 on a deepseek model is used as-is,
+    // with the source reported as `manual` — not the table value.
+    #[test]
+    fn manual_window_beats_a_reported_table_value_and_reports_its_source() {
+        let cfg: LlmConfig = serde_json::from_value(json!({
+            "baseUrl": "b", "model": "deepseek-v4.1", "contextWindow": 240000,
+            "modelContextWindows": { "deepseek-v4.1": 245000 },
+            "modelContextMax": { "deepseek-v4.1": 128000 },
+        }))
+        .unwrap();
+        let resolved = cfg.resolve_context_window("deepseek-v4.1");
+        assert_eq!(resolved.tokens, 245000);
+        assert_eq!(resolved.source, ContextWindowSource::Manual);
+        // Provider value when no manual entry exists.
+        let provider: LlmConfig = serde_json::from_value(json!({
+            "baseUrl": "b", "model": "m", "modelContextMax": { "m": 64000 },
+        }))
+        .unwrap();
+        let resolved = provider.resolve_context_window("m");
+        assert_eq!(resolved.tokens, 64000);
+        assert_eq!(resolved.source, ContextWindowSource::Provider);
+        // Default when nothing is known.
+        let default = provider.resolve_context_window("nope");
+        assert_eq!(default.tokens, 100_000);
+        assert_eq!(default.source, ContextWindowSource::Default);
     }
 
     #[test]

@@ -21,8 +21,10 @@ use crate::llm::{ChatMessage, ChatParams};
 use crate::paths;
 use crate::search;
 use crate::state::AppState;
+use chrono::{Local, NaiveDateTime};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -50,6 +52,24 @@ pub struct MemoryDto {
     pub source: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    // B2.2 discipline: what kind of record this is, which area it lives in,
+    // whether it is pinned, and which record it replaces (the old one stays
+    // readable but is no longer injected).
+    pub kind: String,
+    pub area: String,
+    pub pinned: bool,
+    pub supersedes_id: Option<i64>,
+    pub hits: i64,
+    pub last_used_at: Option<String>,
+    pub archived: bool,
+    // B2.1 provenance: the verbatim user quote and whether the server found
+    // it in the user's own message.
+    pub quote: Option<String>,
+    pub quote_verified: bool,
+    // B2.3: ids of records in the same area that may contradict this one.
+    // Purely informational — nothing is changed automatically.
+    #[serde(default)]
+    pub conflicts_with: Vec<i64>,
 }
 
 // One ranked search hit: the record id plus the ranked fields (the UI and
@@ -63,6 +83,14 @@ pub struct MemoryHit {
     pub tags: Vec<String>,
     pub project_id: Option<i64>,
     pub score: f64,
+    // Carried for the prompt block (B2.4/B2.5): which area the record is in,
+    // when it was created, and whether it replaced an older record.
+    pub area: String,
+    pub created_at: String,
+    pub supersedes_id: Option<i64>,
+    // B2.1: false means the record has no server-verified user quote, so the
+    // UI and the model can see it is unconfirmed.
+    pub quote_verified: bool,
 }
 
 // Identity is fixed: the agent is always "Project-S" and always addresses
@@ -89,7 +117,16 @@ const MAX_BLOCK_CHARS: usize = 1_500;
 // Cap on the facts one extraction pass may store.
 const MAX_FACTS: usize = 8;
 
-const MEMORY_COLS: &str = "id, content, project_id, tags, source, created_at, updated_at";
+const MEMORY_COLS: &str = "id, content, project_id, tags, source, created_at, updated_at, \
+kind, area, pinned, supersedes_id, hits, last_used_at, archived, quote, quote_verified";
+
+// B2.5: a record younger than a week is labelled "[новое]" in the prompt
+// block. The label rides the text line, so the ORDER of lines stays stable
+// and the prefix cache is not invalidated by a new record.
+const FRESH_DAYS: i64 = 7;
+// B2.3: two records in one area whose text similarity is at least this are
+// shown as a possible contradiction.
+const CONTRADICTION_SIMILARITY: f64 = 0.7;
 
 fn normalize_tags(tags: Vec<String>) -> Vec<String> {
     tags.into_iter().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect()
@@ -105,6 +142,16 @@ fn dto_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryDto> {
         source: row.get(4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
+        kind: row.get(7)?,
+        area: row.get(8)?,
+        pinned: row.get::<_, i64>(9)? != 0,
+        supersedes_id: row.get(10)?,
+        hits: row.get(11)?,
+        last_used_at: row.get(12)?,
+        archived: row.get::<_, i64>(13)? != 0,
+        quote: row.get(14)?,
+        quote_verified: row.get::<_, i64>(15)? != 0,
+        conflicts_with: Vec::new(),
     })
 }
 
@@ -210,6 +257,116 @@ fn embedder_for(conn: &Connection) -> Arc<dyn embed::Embedder> {
     }
 }
 
+// One record about to be written. `add` keeps the historical call shape for
+// the compaction fact extractor and the UI; `insert` is the full form the
+// remember tool uses.
+pub struct NewMemory<'a> {
+    pub content: &'a str,
+    pub project_id: Option<i64>,
+    pub tags: Option<Vec<String>>,
+    pub source: Option<&'a str>,
+    pub kind: &'a str,
+    pub area: &'a str,
+    pub pinned: bool,
+    pub supersedes_id: Option<i64>,
+    pub quote: Option<&'a str>,
+    pub quote_message_id: Option<&'a str>,
+    pub quote_verified: bool,
+}
+
+impl<'a> NewMemory<'a> {
+    fn plain(content: &'a str, project_id: Option<i64>, tags: Option<Vec<String>>, source: Option<&'a str>) -> Self {
+        NewMemory {
+            content,
+            project_id,
+            tags,
+            source,
+            kind: "fact",
+            area: "fact",
+            pinned: false,
+            supersedes_id: None,
+            quote: None,
+            quote_message_id: None,
+            quote_verified: false,
+        }
+    }
+}
+
+// Normalized text for dedupe (B2.2): case and whitespace only — paraphrases
+// are deliberately NOT collapsed, only exact restatements.
+fn normalize_content(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+fn content_hash(text: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(normalize_content(text).as_bytes());
+    let digest = hasher.finalize();
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// Writes a record. An exact duplicate (same normalized content hash) is not
+// created twice: the old row's updated_at is bumped and its id returned.
+pub fn insert(conn: &Connection, record: NewMemory<'_>) -> Result<MemoryDto> {
+    let content = record.content.trim();
+    if content.is_empty() {
+        return Err(AppError::Invalid("memory content is empty".into()));
+    }
+    let kind = normalize_kind(record.kind);
+    let area = normalize_area(record.area, kind);
+    let tags_json = serde_json::to_string(&normalize_tags(record.tags.unwrap_or_default()))?;
+    let hash = content_hash(content);
+    let existing: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM memory WHERE content_hash = ?1 AND archived = 0 ORDER BY id LIMIT 1",
+            params![hash],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        conn.execute(
+            "UPDATE memory SET updated_at = datetime('now','localtime') WHERE id = ?1",
+            params![id],
+        )?;
+        return get(conn, id)?.ok_or_else(|| AppError::Db(format!("memory {id} vanished")));
+    }
+    if let Some(old) = record.supersedes_id {
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM memory WHERE id = ?1)",
+            params![old],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(AppError::Invalid(format!("memory {old} to supersede not found")));
+        }
+    }
+    conn.execute(
+        "INSERT INTO memory (content, project_id, tags, source, created_at, updated_at,
+                             kind, area, pinned, supersedes_id, content_hash, quote,
+                             quote_message_id, quote_verified)
+         VALUES (?1, ?2, ?3, ?4, datetime('now','localtime'), datetime('now','localtime'),
+                 ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            content,
+            record.project_id,
+            tags_json,
+            record.source,
+            kind,
+            area,
+            i64::from(record.pinned),
+            record.supersedes_id,
+            hash,
+            record.quote,
+            record.quote_message_id,
+            i64::from(record.quote_verified)
+        ],
+    )?;
+    let id = conn.last_insert_rowid();
+    fts_upsert(conn, id, content, &tags_json)?;
+    spawn_memory_vector(conn, id, content);
+    get(conn, id)?.ok_or_else(|| AppError::Db(format!("memory {id} vanished after insert")))
+}
+
 pub fn add(
     conn: &Connection,
     content: &str,
@@ -217,20 +374,43 @@ pub fn add(
     tags: Option<Vec<String>>,
     source: Option<&str>,
 ) -> Result<MemoryDto> {
-    let content = content.trim();
-    if content.is_empty() {
-        return Err(AppError::Invalid("memory content is empty".into()));
+    insert(conn, NewMemory::plain(content, project_id, tags, source))
+}
+
+// kind/area vocabulary from HARNES-S; unknown values fall back to "fact"
+// instead of failing a write the model already decided on.
+const KINDS: [&str; 5] = ["fact", "decision", "preference", "pattern", "lesson"];
+const AREAS: [&str; 7] = [
+    "about",
+    "preferences",
+    "people",
+    "routines",
+    "lessons",
+    "decision",
+    "fact",
+];
+
+fn normalize_kind(kind: &str) -> &'static str {
+    let kind = kind.trim().to_ascii_lowercase();
+    KINDS
+        .iter()
+        .find(|k| **k == kind)
+        .copied()
+        .unwrap_or("fact")
+}
+
+fn normalize_area(area: &str, kind: &str) -> &'static str {
+    // Lessons live separately, always: the rule is enforced server-side, not
+    // left to the model.
+    if kind == "lesson" {
+        return "lessons";
     }
-    let tags_json = serde_json::to_string(&normalize_tags(tags.unwrap_or_default()))?;
-    conn.execute(
-        "INSERT INTO memory (content, project_id, tags, source, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, datetime('now','localtime'), datetime('now','localtime'))",
-        params![content, project_id, tags_json, source],
-    )?;
-    let id = conn.last_insert_rowid();
-    fts_upsert(conn, id, content, &tags_json)?;
-    spawn_memory_vector(conn, id, content);
-    get(conn, id)?.ok_or_else(|| AppError::Db(format!("memory {id} vanished after insert")))
+    let area = area.trim().to_ascii_lowercase();
+    AREAS
+        .iter()
+        .find(|a| **a == area)
+        .copied()
+        .unwrap_or("fact")
 }
 
 pub fn update(conn: &Connection, id: i64, content: &str, tags: Option<Vec<String>>) -> Result<MemoryDto> {
@@ -239,8 +419,8 @@ pub fn update(conn: &Connection, id: i64, content: &str, tags: Option<Vec<String
         return Err(AppError::Invalid("memory content is empty".into()));
     }
     let updated = conn.execute(
-        "UPDATE memory SET content = ?1, updated_at = datetime('now','localtime') WHERE id = ?2",
-        params![content, id],
+        "UPDATE memory SET content = ?1, content_hash = ?3, updated_at = datetime('now','localtime') WHERE id = ?2",
+        params![content, id, content_hash(content)],
     )?;
     if updated != 1 {
         return Err(AppError::Invalid(format!("memory {id} not found")));
@@ -271,7 +451,53 @@ pub fn list(conn: &Connection) -> Result<Vec<MemoryDto>> {
         "SELECT {MEMORY_COLS} FROM memory ORDER BY updated_at DESC, id DESC"
     ))?;
     let rows = stmt.query_map([], dto_from_row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let mut records = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    mark_conflicts(&mut records);
+    Ok(records)
+}
+
+// B2.3: pairs in the same area with high textual similarity and different
+// dates. They are only MARKED — the user decides which one is current.
+fn mark_conflicts(records: &mut [MemoryDto]) {
+    let tokens: Vec<HashSet<String>> = records.iter().map(|r| words(&r.content)).collect();
+    for i in 0..records.len() {
+        for j in (i + 1)..records.len() {
+            if records[i].area != records[j].area || same_day(&records[i].created_at, &records[j].created_at) {
+                continue;
+            }
+            if jaccard(&tokens[i], &tokens[j]) < CONTRADICTION_SIMILARITY {
+                continue;
+            }
+            let (a, b) = (records[i].id, records[j].id);
+            if !records[i].conflicts_with.contains(&b) {
+                records[i].conflicts_with.push(b);
+            }
+            if !records[j].conflicts_with.contains(&a) {
+                records[j].conflicts_with.push(a);
+            }
+        }
+    }
+}
+
+fn words(text: &str) -> HashSet<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3)
+        .map(str::to_string)
+        .collect()
+}
+
+fn jaccard(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let inter = a.intersection(b).count() as f64;
+    let union = a.union(b).count() as f64;
+    inter / union
+}
+
+fn same_day(a: &str, b: &str) -> bool {
+    a.get(..10) == b.get(..10)
 }
 
 // Backfill the FTS mirror and the vectors for records whose index rows are
@@ -351,15 +577,22 @@ pub(crate) fn search_with(
         project_id: Option<i64>,
         age_days: f64,
         score: f64,
+        area: String,
+        created_at: String,
+        supersedes_id: Option<i64>,
+        quote_verified: bool,
     }
     let mut merged: HashMap<i64, Candidate> = HashMap::new();
 
     {
         let mut stmt = conn.prepare(
             "SELECT m.id, m.content, m.project_id, m.tags,
-                    COALESCE(julianday('now','localtime') - julianday(m.updated_at), 0)
+                    COALESCE(julianday('now','localtime') - julianday(m.updated_at), 0),
+                    m.area, m.created_at, m.supersedes_id, m.quote_verified
              FROM memory_fts f JOIN memory m ON m.id = f.rowid
              WHERE memory_fts MATCH ?1 AND COALESCE(m.source, '') NOT LIKE 'identity:%'
+               AND m.archived = 0
+               AND NOT EXISTS (SELECT 1 FROM memory s WHERE s.supersedes_id = m.id)
              ORDER BY rank LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![search::fts_match_query(&terms), candidates as i64], |r| {
@@ -369,16 +602,24 @@ pub(crate) fn search_with(
                 r.get::<_, Option<i64>>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, f64>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, Option<i64>>(7)?,
+                r.get::<_, i64>(8)?,
             ))
         })?;
         for (rank, row) in rows.enumerate() {
-            let (id, content, project_id, tags_raw, age_days) = row?;
+            let (id, content, project_id, tags_raw, age_days, area, created_at, supersedes_id, quote_verified) = row?;
             let cand = merged.entry(id).or_insert_with(|| Candidate {
                 content,
                 tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                 project_id,
                 age_days,
                 score: 0.0,
+                area,
+                created_at,
+                supersedes_id,
+                quote_verified: quote_verified != 0,
             });
             cand.score += 1.0 / (RRF_K + rank as f64 + 1.0);
         }
@@ -398,10 +639,13 @@ pub(crate) fn search_with(
         // Join back to memory: vectors left by deleted records never surface.
         let mut stmt = conn.prepare(
             "SELECT m.id, m.content, m.project_id, m.tags,
-                    COALESCE(julianday('now','localtime') - julianday(m.updated_at), 0)
+                    COALESCE(julianday('now','localtime') - julianday(m.updated_at), 0),
+                    m.area, m.created_at, m.supersedes_id, m.quote_verified
              FROM (SELECT rowid, distance FROM vec_memory WHERE embedding MATCH ?1 AND k = ?2 ORDER BY distance) q
              JOIN memory m ON m.id = q.rowid
-             WHERE COALESCE(m.source, '') NOT LIKE 'identity:%'",
+             WHERE COALESCE(m.source, '') NOT LIKE 'identity:%'
+               AND m.archived = 0
+               AND NOT EXISTS (SELECT 1 FROM memory s WHERE s.supersedes_id = m.id)",
         )?;
         let rows = stmt.query_map(params![blob, candidates as i64], |r| {
             Ok((
@@ -410,16 +654,24 @@ pub(crate) fn search_with(
                 r.get::<_, Option<i64>>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, f64>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, Option<i64>>(7)?,
+                r.get::<_, i64>(8)?,
             ))
         })?;
         for (rank, row) in rows.enumerate() {
-            let (id, content, project_id, tags_raw, age_days) = row?;
+            let (id, content, project_id, tags_raw, age_days, area, created_at, supersedes_id, quote_verified) = row?;
             let cand = merged.entry(id).or_insert_with(|| Candidate {
                 content,
                 tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
                 project_id,
                 age_days,
                 score: 0.0,
+                area,
+                created_at,
+                supersedes_id,
+                quote_verified: quote_verified != 0,
             });
             cand.score += 1.0 / (RRF_K + rank as f64 + 1.0);
         }
@@ -446,6 +698,10 @@ pub(crate) fn search_with(
                     tags: cand.tags,
                     project_id: cand.project_id,
                     score,
+                    area: cand.area,
+                    created_at: cand.created_at,
+                    supersedes_id: cand.supersedes_id,
+                    quote_verified: cand.quote_verified,
                 },
             )
         })
@@ -567,6 +823,9 @@ pub struct MemoryBudget {
     pub records: usize,
     pub tokens: usize,
     pub omitted: usize,
+    // B2.4: which areas lost records to the budget, so "lessons never fit"
+    // is visible instead of looking like an empty area.
+    pub omitted_by_area: std::collections::BTreeMap<String, usize>,
 }
 
 pub fn relevant_records_with_budget(
@@ -582,29 +841,39 @@ pub fn relevant_records_with_budget(
 
     let mut lines = String::new();
     let mut chars = 0usize;
-    let mut taken = 0usize;
-    for record in records {
-        if lines.lines().count() >= MAX_BLOCK_RECORDS {
-            break;
-        }
+    let mut taken_ids: Vec<i64> = Vec::new();
+    let mut omitted_by_area: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for record in &records {
         let content = record.content.replace('\n', " ");
-        let line = if record.project_id.is_some() && record.project_id == project_id {
-            format!("- {content} [this project]\n")
-        } else {
-            format!("- {content}\n")
+        let label = match freshness_label(record) {
+            Some(label) => format!("{label} "),
+            None => String::new(),
         };
-        if chars + line.chars().count() > MAX_BLOCK_CHARS {
-            break;
+        let line = if record.project_id.is_some() && record.project_id == project_id {
+            format!("- {label}{content} [this project]\n")
+        } else {
+            format!("- {label}{content}\n")
+        };
+        let fits = taken_ids.len() < MAX_BLOCK_RECORDS && chars + line.chars().count() <= MAX_BLOCK_CHARS;
+        if fits {
+            chars += line.chars().count();
+            taken_ids.push(record.id);
+            lines.push_str(&line);
+        } else {
+            *omitted_by_area.entry(record.area.clone()).or_insert(0) += 1;
         }
-        chars += line.chars().count();
-        taken += 1;
-        lines.push_str(&line);
     }
-    let omitted = candidates.saturating_sub(taken);
+    let omitted = candidates.saturating_sub(taken_ids.len());
     if lines.is_empty() {
         return Ok((
             String::new(),
-            MemoryBudget { records: 0, tokens: 0, omitted },
+            MemoryBudget {
+                records: 0,
+                tokens: 0,
+                omitted,
+                omitted_by_area,
+            },
         ));
     }
     // Honest tail (B1.1): a memory block cut by the budget says so.
@@ -615,12 +884,38 @@ pub fn relevant_records_with_budget(
         ));
     }
     let body = format!("{RECORDS_HEADER}\n{}", lines.trim_end());
+    // B2.2: hits count real use — a record that reached the prompt, not one
+    // that was merely created.
+    for id in &taken_ids {
+        let _ = conn.execute(
+            "UPDATE memory SET hits = hits + 1, last_used_at = datetime('now','localtime') WHERE id = ?1",
+            params![id],
+        );
+    }
     let budget = MemoryBudget {
-        records: taken,
+        records: taken_ids.len(),
         tokens: crate::chat::context::estimate_text_tokens(&body),
         omitted,
+        omitted_by_area,
     };
     Ok((body, budget))
+}
+
+// B2.5: freshness rides the line text, never the ordering.
+fn freshness_label(record: &MemoryHit) -> Option<&'static str> {
+    if record.supersedes_id.is_some() {
+        return Some("[обновлено]");
+    }
+    if is_fresh(&record.created_at) {
+        return Some("[новое]");
+    }
+    None
+}
+
+fn is_fresh(created_at: &str) -> bool {
+    NaiveDateTime::parse_from_str(created_at, "%Y-%m-%d %H:%M:%S")
+        .map(|created| (Local::now().naive_local() - created).num_days() < FRESH_DAYS)
+        .unwrap_or(false)
 }
 
 // FactExtractor (SPEC 6.3): before a chat range disappears into a checkpoint
@@ -697,7 +992,7 @@ impl Tool for RememberTool {
         "remember"
     }
     fn description(&self) -> &str {
-        "Save a durable fact, preference, decision or lesson to the global memory shared by all project chats and harness sessions. Set project_id only for facts about one specific project."
+        "Save a durable fact, preference, decision or lesson to the global memory shared by all project chats and harness sessions. A record must carry a verbatim `quote` from the user's latest message unless the user explicitly asked to remember it (`pinned: true`); the app verifies the quote itself. Use `supersedes_id` to replace an outdated record instead of adding a near-duplicate."
     }
     fn parameters(&self) -> Value {
         json!({
@@ -705,7 +1000,12 @@ impl Tool for RememberTool {
             "properties": {
                 "content": { "type": "string" },
                 "project_id": { "type": "number" },
-                "tags": { "type": "array", "items": { "type": "string" } }
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "kind": { "type": "string", "enum": KINDS },
+                "area": { "type": "string", "enum": AREAS },
+                "supersedes_id": { "type": "number" },
+                "quote": { "type": "string" },
+                "pinned": { "type": "boolean" }
             },
             "required": ["content"],
             "additionalProperties": false
@@ -727,6 +1027,12 @@ impl Tool for RememberTool {
             .get("tags")
             .and_then(Value::as_array)
             .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+        let kind = args.get("kind").and_then(Value::as_str).unwrap_or("fact");
+        let area = args.get("area").and_then(Value::as_str).unwrap_or("fact");
+        let supersedes_id = args.get("supersedes_id").and_then(Value::as_i64);
+        let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(false);
+        let quote = args.get("quote").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty());
+
         let guard = db_guard(ctx)?;
         let conn = guard.as_ref().ok_or(AppError::NotConfigured)?;
         if let Some(pid) = project_id {
@@ -736,11 +1042,88 @@ impl Tool for RememberTool {
                 return Ok(ToolResult::err(ToolErrorCode::NotFound, format!("project {pid} not found")));
             }
         }
-        match add(conn, content, project_id, tags, Some("agent")) {
-            Ok(dto) => Ok(ToolResult::ok(json!({ "id": dto.id, "content": dto.content }))),
+
+        // B2.1: provenance is verified by the app, not taken on trust. A
+        // quote is mandatory unless the user explicitly asked to remember
+        // something (pinned), and it must really sit in the user's latest
+        // message — otherwise the record is the model's own invention.
+        let latest = latest_user_message(conn, ctx.chat_id)?;
+        let mut quote_verified = false;
+        if let Some(quote) = quote {
+            let Some((message_id, text)) = latest.as_ref() else {
+                return Ok(ToolResult::err(
+                    ToolErrorCode::InvalidArgs,
+                    "цитата не найдена: в чате нет сообщения пользователя",
+                ));
+            };
+            if !contains_quote(text, quote) {
+                return Ok(ToolResult::err(
+                    ToolErrorCode::InvalidArgs,
+                    "цитата не найдена в сообщении пользователя, приведи дословный фрагмент",
+                ));
+            }
+            quote_verified = true;
+            let _ = message_id;
+        } else if !pinned {
+            return Ok(ToolResult::err(
+                ToolErrorCode::InvalidArgs,
+                "цитата не найдена в сообщении пользователя, приведи дословный фрагмент (или pinned: true, если пользователь прямо просил запомнить)",
+            ));
+        }
+
+        let quote_message_id = latest.as_ref().map(|(id, _)| id.to_string());
+        let record = NewMemory {
+            content,
+            project_id,
+            tags,
+            source: Some("agent"),
+            kind,
+            area,
+            pinned,
+            supersedes_id,
+            quote,
+            quote_message_id: quote_message_id.as_deref(),
+            quote_verified,
+        };
+        match insert(conn, record) {
+            Ok(dto) => {
+                emit_memory_changed(ctx, Some(dto.id));
+                Ok(ToolResult::ok(json!({
+                    "id": dto.id,
+                    "content": dto.content,
+                    "kind": dto.kind,
+                    "area": dto.area,
+                    "quote_verified": dto.quote_verified,
+                })))
+            }
             Err(e) => Ok(ToolResult::err(ToolErrorCode::ExecutionError, e.to_string())),
         }
     }
+}
+
+// The user's latest message in this chat (id + text), the only legitimate
+// source of a memory quote.
+fn latest_user_message(conn: &Connection, chat_id: Option<i64>) -> Result<Option<(i64, String)>> {
+    let Some(chat_id) = chat_id else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT id, content FROM messages
+             WHERE chat_id = ?1 AND role = 'user' AND content IS NOT NULL
+             ORDER BY position DESC LIMIT 1",
+            params![chat_id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?)
+}
+
+// Quote verification compares normalized text: case and whitespace runs do
+// not matter, every word does.
+fn contains_quote(message: &str, quote: &str) -> bool {
+    let message = normalize_content(message);
+    let quote = normalize_content(quote);
+    !quote.is_empty() && message.contains(&quote)
 }
 
 // recall: read-only hybrid ranked search over the same global store.
@@ -770,6 +1153,13 @@ impl Tool for RecallTool {
     fn policy(&self) -> PermissionPolicy {
         PermissionPolicy::Skip
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["memories"],
+            "properties": { "memories": { "type": "array" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let query = args["query"].as_str().unwrap_or_default();
         let limit = args
@@ -780,7 +1170,17 @@ impl Tool for RecallTool {
         let guard = db_guard(ctx)?;
         let conn = guard.as_ref().ok_or(AppError::NotConfigured)?;
         match search(conn, query, limit) {
-            Ok(records) => Ok(ToolResult::ok(json!({ "memories": records })).capped(self.max_result_len())),
+            Ok(records) => {
+                // B2.2: recall is real use; bump the counters of what the
+                // model actually saw.
+                for record in &records {
+                    let _ = conn.execute(
+                        "UPDATE memory SET hits = hits + 1, last_used_at = datetime('now','localtime') WHERE id = ?1",
+                        params![record.id],
+                    );
+                }
+                Ok(ToolResult::ok(json!({ "memories": records })).capped(self.max_result_len()))
+            }
             Err(e) => Ok(ToolResult::err(ToolErrorCode::ExecutionError, e.to_string())),
         }
     }
@@ -1333,7 +1733,7 @@ mod tests {
             // Distinct content per catalog: both catalogs share one DB here.
             let r = remember
                 .execute(
-                    &json!({ "content": format!("Клиент example.ru — аптечная сеть {i}"), "project_id": project.id, "tags": ["клиент"] }),
+                    &json!({ "content": format!("Клиент example.ru — аптечная сеть {i}"), "project_id": project.id, "tags": ["клиент"], "pinned": true }),
                     &ctx,
                 )
                 .unwrap();
@@ -1643,6 +2043,202 @@ mod tests {
         let records = relevant_records(&conn, None, "факт про этот").unwrap();
         assert!(records.contains("факт про этот проект кофе"));
         assert!(!records.contains("[this project]"));
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    // A remember call without provenance is refused; a quote from the user's
+    // own message is verified by the app, a foreign quote is refused (B2.1).
+    #[test]
+    fn remember_requires_a_verified_quote_from_the_users_message() {
+        let (wd, conn) = setup("mem-quote");
+        let project = projects::create_project(&conn, &wd, "proj").unwrap();
+        let chat_id = crate::chat::ensure_project_chat(&conn, project.id).unwrap();
+        crate::chat::append_message(
+            &conn,
+            chat_id,
+            crate::llm::Role::User,
+            Some("Меня зовут Иван, я люблю кофе без сахара."),
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::new());
+        *state.db.lock().unwrap() = Some(conn);
+        let ctx = ToolCtx {
+            scope: None,
+            cancel: None,
+            project_id: Some(project.id),
+            session_id: None,
+            chat_id: Some(chat_id),
+            working_dir: Some(wd.clone()),
+            state: Some(Arc::clone(&state)),
+            notes_root: None,
+        };
+        let remember = RememberTool;
+
+        // No quote at all: refused.
+        let r = remember
+            .execute(&json!({ "content": "Любит кофе" }), &ctx)
+            .unwrap();
+        assert_eq!(r.error.unwrap().code, "invalid_args");
+
+        // A quote that is not in the user's message: refused.
+        let r = remember
+            .execute(
+                &json!({ "content": "Программист", "quote": "я программист" }),
+                &ctx,
+            )
+            .unwrap();
+        assert_eq!(r.error.unwrap().code, "invalid_args");
+
+        // A real quote (case and whitespace normalized): written and marked.
+        let r = remember
+            .execute(
+                &json!({ "content": "Любит кофе без сахара", "quote": "люблю   кофе без сахара" }),
+                &ctx,
+            )
+            .unwrap();
+        assert!(r.ok, "{:?}", r.error);
+        assert_eq!(r.data.as_ref().unwrap()["quote_verified"], json!(true));
+        let (verified, quote): (i64, String) = state
+            .db
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .query_row("SELECT quote_verified, quote FROM memory WHERE content = 'Любит кофе без сахара'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(verified, 1);
+        assert_eq!(quote, "люблю   кофе без сахара");
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    // Exact restatements collapse into one row; superseding keeps the old
+    // record readable but out of the prompt (B2.2).
+    #[test]
+    fn duplicates_collapse_and_superseded_records_leave_the_prompt() {
+        let (wd, conn) = setup("mem-supersede");
+        let first = add(&conn, "Клиент платит раз в месяц", None, None, Some("agent")).unwrap();
+        let again = add(&conn, "клиент  платит раз в месяц", None, None, Some("agent")).unwrap();
+        assert_eq!(first.id, again.id, "exact duplicate created a second row");
+        let count: i64 = conn.query_row("SELECT count(*) FROM memory", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
+
+        let replacement = insert(
+            &conn,
+            NewMemory {
+                content: "Клиент платит раз в квартал",
+                project_id: None,
+                tags: None,
+                source: Some("agent"),
+                kind: "fact",
+                area: "about",
+                pinned: false,
+                supersedes_id: Some(first.id),
+                quote: None,
+                quote_message_id: None,
+                quote_verified: false,
+            },
+        )
+        .unwrap();
+        // Both records are readable…
+        assert_eq!(list(&conn).unwrap().len(), 2);
+        // …but only the replacement reaches the prompt.
+        let block = relevant_records(&conn, None, "клиент платит").unwrap();
+        assert!(block.contains("раз в квартал"), "{block}");
+        assert!(!block.contains("раз в месяц"), "{block}");
+        assert!(block.contains("[обновлено]"), "{block}");
+        assert_eq!(replacement.supersedes_id, Some(first.id));
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    // Two similar records in one area on different days are marked as a
+    // possible contradiction; nothing is deleted or rewritten (B2.3).
+    #[test]
+    fn possible_contradictions_are_marked_but_never_auto_fixed() {
+        let (wd, conn) = setup("mem-conflict");
+        let a = add(&conn, "Офис компании находится в Москве на Тверской улице", None, None, None).unwrap();
+        let b = add(&conn, "Офис компании находится в Москве на Арбате улице", None, None, None).unwrap();
+        conn.execute(
+            "UPDATE memory SET created_at = '2026-01-01 10:00:00' WHERE id = ?1",
+            params![a.id],
+        )
+        .unwrap();
+        let records = list(&conn).unwrap();
+        let ra = records.iter().find(|r| r.id == a.id).unwrap();
+        let rb = records.iter().find(|r| r.id == b.id).unwrap();
+        assert!(ra.conflicts_with.contains(&b.id), "{ra:?}");
+        assert!(rb.conflicts_with.contains(&a.id), "{rb:?}");
+        // Contents untouched.
+        assert!(ra.content.contains("Тверской"));
+        assert!(rb.content.contains("Арбате"));
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    // Freshness is a label in the line, not a reordering (B2.5).
+    #[test]
+    fn a_new_record_does_not_reorder_existing_prompt_lines() {
+        let (wd, conn) = setup("mem-freshness");
+        for (i, text) in ["кофе зерновой", "кофе молотый", "кофе растворимый"].iter().enumerate() {
+            add(&conn, text, None, None, None).unwrap();
+            // Age the first records so only the new one carries a label.
+            let _ = i;
+        }
+        conn.execute("UPDATE memory SET created_at = '2025-01-01 10:00:00'", []).unwrap();
+        let before = relevant_records(&conn, None, "кофе").unwrap();
+        let before_lines: Vec<String> = before.lines().skip(1).map(str::to_string).collect();
+        add(&conn, "кофе в зёрнах свежей обжарки", None, None, None).unwrap();
+        let after = relevant_records(&conn, None, "кофе").unwrap();
+        assert!(after.contains("[новое] кофе в зёрнах"), "{after}");
+        // Every previously shown line is still there, in the same order.
+        let mut cursor = 0usize;
+        let after_lines: Vec<&str> = after.lines().skip(1).collect();
+        for line in &before_lines {
+            let found = after_lines[cursor..].iter().position(|l| l == line);
+            assert!(found.is_some(), "line disappeared or moved: {line}\n{after}");
+            cursor += found.unwrap() + 1;
+        }
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    // The memory budget reports what it dropped per area, and hits count real
+    // prompt use (B2.4/B2.2).
+    #[test]
+    fn memory_budget_reports_omitted_areas_and_counts_real_use() {
+        let (wd, conn) = setup("mem-budget");
+        for i in 0..12 {
+            let content = format!("урок кофе номер {i}");
+            insert(
+                &conn,
+                NewMemory {
+                    content: &content,
+                    project_id: None,
+                    tags: None,
+                    source: None,
+                    kind: "lesson",
+                    area: "lessons",
+                    pinned: false,
+                    supersedes_id: None,
+                    quote: None,
+                    quote_message_id: None,
+                    quote_verified: false,
+                },
+            )
+            .unwrap();
+        }
+        let (block, budget) = relevant_records_with_budget(&conn, None, "урок кофе").unwrap();
+        assert!(budget.records > 0);
+        assert!(budget.records <= 6);
+        assert_eq!(budget.omitted + budget.records, 12);
+        assert!(budget.omitted_by_area.get("lessons").copied().unwrap_or(0) > 0);
+        assert!(block.contains("[новое]"), "{block}");
+        let hits: i64 = conn
+            .query_row("SELECT sum(hits) FROM memory", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(hits, budget.records as i64);
         fs::remove_dir_all(&wd).unwrap();
     }
 }

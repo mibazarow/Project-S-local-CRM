@@ -64,6 +64,11 @@ pub trait Tool: Send + Sync {
     fn max_result_len(&self) -> usize {
         8_000
     }
+    // B3.1: the declared shape of a successful result (JSON-Schema subset:
+    // type, required, primitive properties). None means "not declared yet".
+    fn output_contract(&self) -> Option<Value> {
+        None
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult>;
 }
 

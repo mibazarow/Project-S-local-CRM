@@ -266,6 +266,26 @@ mod tests {
         assert!(p1.contains("[Context] block"), "{p1}");
     }
 
+    // B5.3 guard: the stable part must not carry a date/time or an epoch
+    // stamp — that alone would break the provider's prefix cache every turn.
+    #[test]
+    fn stable_prompts_carry_no_time_or_date() {
+        let tools = project_tools_block();
+        let prompts = [
+            project_system_prompt(&sample(), &[], &tools),
+            harness_system_prompt(&[], &harness_tools_block()),
+            notes_system_prompt(&[], &crate::agent::notes_tools::notes_catalog().summary_prompt_block()),
+        ];
+        let today = chrono::Local::now();
+        let date = today.format("%Y-%m-%d").to_string();
+        let clock = today.format("%H:%M").to_string();
+        for prompt in prompts {
+            assert!(!prompt.contains("Unix epoch"), "{prompt}");
+            assert!(!prompt.contains(&date), "current date leaked into the stable prompt: {prompt}");
+            assert!(!prompt.contains(&clock), "current time leaked into the stable prompt: {prompt}");
+        }
+    }
+
     #[test]
     fn notes_prompt_carries_vault_rules_tools_and_skills_rule() {
         let tools = crate::agent::notes_tools::notes_catalog().summary_prompt_block();

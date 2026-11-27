@@ -60,6 +60,13 @@ impl Tool for FsGrepTool {
     fn policy(&self) -> PermissionPolicy {
         PermissionPolicy::Skip
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["pattern", "root", "matches", "truncated"],
+            "properties": { "pattern": { "type": "string" }, "root": { "type": "string" }, "matches": { "type": "array" }, "truncated": { "type": "boolean" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let wd = require_root(ctx)?;
         let pattern = args["pattern"].as_str().unwrap_or_default();

@@ -26,6 +26,9 @@ pub struct AppState {
     // tools can emit UI events like "sessions-changed"/"todos-changed";
     // tests install a recording sink to assert those events.
     pub emitter: Mutex<Option<Arc<dyn UiEmitter>>>,
+    // B3.2: files read in this session (path -> stamp at read time). A run
+    // thread builds its own AppState, so the ledger is session-scoped.
+    pub read_ledger: Mutex<std::collections::HashMap<std::path::PathBuf, crate::agent::read_ledger::Stamp>>,
 }
 
 // Minimal UI event sink behind AppState.emitter (see field comment).

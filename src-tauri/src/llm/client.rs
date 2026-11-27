@@ -21,6 +21,62 @@ pub struct LlmClient {
 // Provider-silence abort threshold (SPEC 6.0.1, Q23).
 pub const DEFAULT_STREAM_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(180);
 
+// Retry policy for non-streaming calls (B5.1): up to three attempts, with the
+// provider's `retry-after` honoured when present, otherwise exponential
+// backoff 1 s → 2 s, never more than 8 s. Streaming requests are deliberately
+// single-attempt: a silent provider must surface to the user's «Повторить»
+// instead of silently doubling the wait.
+pub const MAX_ATTEMPTS: u32 = 3;
+pub const BACKOFF_BASE: Duration = Duration::from_secs(1);
+pub const BACKOFF_CAP: Duration = Duration::from_secs(8);
+
+// `retry-after` as the provider sent it: delta-seconds or an HTTP date.
+pub fn parse_retry_after(value: &str) -> Option<Duration> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let at: chrono::DateTime<chrono::Utc> = chrono::DateTime::parse_from_rfc2822(value)
+        .map(|at| at.with_timezone(&chrono::Utc))
+        .ok()
+        .or_else(|| {
+            chrono::NaiveDateTime::parse_from_str(value, "%a, %d %b %Y %H:%M:%S GMT")
+                .ok()
+                .map(|naive| naive.and_utc())
+        })?;
+    (at - chrono::Utc::now()).to_std().ok()
+}
+
+// Wait before the next attempt, or None when the call must surface now.
+fn retry_delay(error: &ureq::Error, attempt: u32) -> Option<Duration> {
+    if !LlmClient::is_retryable(error) {
+        return None;
+    }
+    let retry_after = match error {
+        ureq::Error::Status(_, response) => response.header("retry-after"),
+        _ => None,
+    };
+    delay_for(attempt, retry_after)
+}
+
+// Pure backoff policy, testable without a network error object: honour
+// `retry-after` when the provider sent one, otherwise 1 s, 2 s, … capped.
+fn delay_for(attempt: u32, retry_after: Option<&str>) -> Option<Duration> {
+    if attempt >= MAX_ATTEMPTS {
+        return None;
+    }
+    if let Some(after) = retry_after {
+        if let Some(delay) = parse_retry_after(after) {
+            return Some(delay.min(BACKOFF_CAP));
+        }
+    }
+    let exponent = attempt.saturating_sub(1);
+    Some((BACKOFF_BASE * 2u32.pow(exponent)).min(BACKOFF_CAP))
+}
+
 impl LlmClient {
     pub fn new(base_url: &str, api_key: &str) -> Self {
         Self::with_stream_timeout(base_url, api_key, DEFAULT_STREAM_INACTIVITY_TIMEOUT)
@@ -109,10 +165,10 @@ impl LlmClient {
             attempt += 1;
             match make() {
                 Ok(resp) => return Ok(resp),
-                Err(e) if attempt < 2 && Self::is_retryable(&e) => {
-                    std::thread::sleep(Duration::from_millis(500));
-                }
-                Err(e) => return Err(*e),
+                Err(e) => match retry_delay(&e, attempt) {
+                    Some(delay) => std::thread::sleep(delay),
+                    None => return Err(*e),
+                },
             }
         }
     }
@@ -399,6 +455,35 @@ mod tests {
         assert!(msg.contains("HTTP 401"));
         assert!(msg.contains("***"));
         assert!(!msg.contains("sk-secret-123"));
+    }
+
+    #[test]
+    fn retry_after_accepts_seconds_and_http_dates() {
+        assert_eq!(parse_retry_after("7"), Some(Duration::from_secs(7)));
+        assert_eq!(parse_retry_after(" 0 "), Some(Duration::ZERO));
+        assert_eq!(parse_retry_after("not a number"), None);
+        assert_eq!(parse_retry_after(""), None);
+        // An HTTP date in the future becomes a positive wait.
+        let future = (chrono::Utc::now() + chrono::Duration::seconds(60))
+            .format("%a, %d %b %Y %H:%M:%S GMT")
+            .to_string();
+        let wait = parse_retry_after(&future).unwrap();
+        assert!(wait > Duration::from_secs(30) && wait <= Duration::from_secs(61), "{wait:?}");
+        // A date in the past is not a wait.
+        assert_eq!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
+    }
+
+    #[test]
+    fn backoff_is_exponential_capped_and_retry_after_wins() {
+        assert_eq!(delay_for(1, None), Some(Duration::from_secs(1)));
+        assert_eq!(delay_for(2, None), Some(Duration::from_secs(2)));
+        assert_eq!(delay_for(3, None), None, "attempt cap");
+        // The provider's retry-after wins over the exponential default…
+        assert_eq!(delay_for(1, Some("7")), Some(Duration::from_secs(7)));
+        // …and is capped so a hostile value cannot stall the app.
+        assert_eq!(delay_for(1, Some("3600")), Some(BACKOFF_CAP));
+        // An unparsable header falls back to the exponential delay.
+        assert_eq!(delay_for(1, Some("soon")), Some(Duration::from_secs(1)));
     }
 
     #[test]

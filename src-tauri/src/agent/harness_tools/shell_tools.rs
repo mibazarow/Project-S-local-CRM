@@ -85,6 +85,13 @@ impl Tool for BashTool {
     fn max_result_len(&self) -> usize {
         80_000
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["cwd", "exitCode", "stdout", "stderr", "truncated"],
+            "properties": { "cwd": { "type": "string" }, "exitCode": { "type": "integer" }, "stdout": { "type": "string" }, "stderr": { "type": "string" }, "truncated": { "type": "boolean" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let wd = require_wd(ctx)?;
         let root = require_root(ctx)?;

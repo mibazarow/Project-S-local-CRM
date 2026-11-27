@@ -199,3 +199,112 @@ mod tests {
         assert_eq!(ToolErrorCode::UnknownTool.as_str(), "unknown_tool");
     }
 }
+
+// Minimal output-contract check (B3.1): the tool declares the shape of its
+// successful `data` as a small JSON-Schema subset — `type: "object"`,
+// `required` keys and primitive `properties` types. That is enough to catch
+// "the tool returned a sentence where a list was promised" without writing a
+// second full schema. Returns a human-readable mismatch, None when it fits.
+pub fn check_contract(contract: &Value, data: &Value) -> Option<String> {
+    let declared = contract.get("type").and_then(Value::as_str).unwrap_or("object");
+    if !matches_type(declared, data) {
+        return Some(format!("expected {declared}, got {}", describe(data)));
+    }
+    let object = data.as_object()?;
+    if let Some(required) = contract.get("required").and_then(Value::as_array) {
+        for key in required.iter().filter_map(Value::as_str) {
+            if !object.contains_key(key) {
+                return Some(format!("missing required key \"{key}\""));
+            }
+        }
+    }
+    if let Some(properties) = contract.get("properties").and_then(Value::as_object) {
+        for (key, schema) in properties {
+            let Some(value) = object.get(key) else {
+                continue;
+            };
+            let Some(expected) = schema.get("type").and_then(Value::as_str) else {
+                continue;
+            };
+            if !matches_type(expected, value) {
+                return Some(format!(
+                    "key \"{key}\" should be {expected}, got {}",
+                    describe(value)
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn matches_type(expected: &str, value: &Value) -> bool {
+    match expected {
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "integer" => value.as_i64().is_some() || value.as_u64().is_some(),
+        "number" => value.is_number(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
+fn describe(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+#[cfg(test)]
+mod contract_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn contract() -> Value {
+        json!({
+            "type": "object",
+            "required": ["path", "entries"],
+            "properties": {
+                "path": { "type": "string" },
+                "entries": { "type": "array" },
+                "count": { "type": "integer" }
+            }
+        })
+    }
+
+    #[test]
+    fn a_matching_object_passes() {
+        let data = json!({ "path": "/a", "entries": [], "count": 0 });
+        assert_eq!(check_contract(&contract(), &data), None);
+    }
+
+    #[test]
+    fn a_string_instead_of_an_object_is_reported() {
+        let msg = check_contract(&contract(), &json!("all good")).unwrap();
+        assert!(msg.contains("expected object"), "{msg}");
+    }
+
+    #[test]
+    fn missing_keys_and_wrong_property_types_are_reported() {
+        let msg = check_contract(&contract(), &json!({ "path": "/a" })).unwrap();
+        assert!(msg.contains("entries"), "{msg}");
+        let msg = check_contract(
+            &contract(),
+            &json!({ "path": "/a", "entries": "none", "count": 1 }),
+        )
+        .unwrap();
+        assert!(msg.contains("entries") && msg.contains("array"), "{msg}");
+        let msg = check_contract(
+            &contract(),
+            &json!({ "path": "/a", "entries": [], "count": 1.5 }),
+        )
+        .unwrap();
+        assert!(msg.contains("count") && msg.contains("integer"), "{msg}");
+    }
+}

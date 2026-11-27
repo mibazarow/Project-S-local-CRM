@@ -223,6 +223,13 @@ impl Tool for GitStatusTool {
     fn max_result_len(&self) -> usize {
         GIT_RESULT_CAP
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["dir", "changes", "clean", "truncated"],
+            "properties": { "dir": { "type": "string" }, "changes": { "type": "array" }, "clean": { "type": "boolean" }, "truncated": { "type": "boolean" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let dir = match resolve_dir(args, ctx) {
             Ok(d) => d,
@@ -275,6 +282,13 @@ impl Tool for GitDiffTool {
     }
     fn max_result_len(&self) -> usize {
         GIT_RESULT_CAP
+    }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["dir", "staged", "diff", "truncated"],
+            "properties": { "dir": { "type": "string" }, "staged": { "type": "array" }, "diff": { "type": "string" }, "truncated": { "type": "boolean" } }
+        }))
     }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let dir = match resolve_dir(args, ctx) {

@@ -34,6 +34,13 @@ impl Tool for FsListTool {
     fn policy(&self) -> PermissionPolicy {
         PermissionPolicy::Skip
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["path", "entries", "truncated"],
+            "properties": { "path": { "type": "string" }, "entries": { "type": "array" }, "truncated": { "type": "boolean" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let wd = require_root(ctx)?;
         let path = match args.get("path").and_then(Value::as_str) {

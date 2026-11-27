@@ -41,6 +41,13 @@ impl Tool for FsWriteTool {
         let path = resolve_path(raw, wd);
         (!in_default_territory(&path, wd, ctx.scope.is_some())).then(|| "запись вне Harness/ и Projects/".to_string())
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["path", "bytesWritten"],
+            "properties": { "path": { "type": "string" }, "bytesWritten": { "type": "integer" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let wd = require_root(ctx)?;
         let content = args["content"].as_str().unwrap_or_default();
@@ -61,6 +68,13 @@ impl Tool for FsWriteTool {
             }
         }
         let existed = path.exists();
+        // B3.2: an existing file must have been read this session and must
+        // not have changed since; a new file has nothing to read.
+        if existed {
+            if let Some(msg) = crate::agent::read_ledger::check_read(ctx, &path) {
+                return Ok(ToolResult::err(ToolErrorCode::ExecutionError, msg));
+            }
+        }
         let previous = if existed {
             fs::read_to_string(&path).ok()
         } else {

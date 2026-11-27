@@ -221,10 +221,25 @@ pub(crate) fn spawn_auto_backup(wd: &std::path::Path) {
 pub(crate) fn open_journal(state: &AppState, wd: &std::path::Path) -> Result<()> {
     let cfg = crate::ops::read_app_config(wd).unwrap_or_default();
     let _ = crate::ops::cleanup_old_tmp(wd, cfg.tmp_retention_days);
-    let journal = crate::journal::Journal::open(&crate::paths::logs_dir(wd))?;
+    let logs = crate::paths::logs_dir(wd);
+    // The panic hook writes its truncated stack here (B4.2).
+    crate::crash::set_log_dir(logs.clone());
+    let journal = crate::journal::Journal::open(&logs)?;
     let _ = journal.prune_old(cfg.log_retention_days);
     *lock_recover(&state.journal) = Some(journal);
     Ok(())
+}
+
+// B4.1: the run journal of one day (YYYY-MM-DD) for Settings/logs. A day
+// with no runs returns an empty list.
+#[tauri::command]
+pub(crate) fn journal_day(
+    state: tauri::State<AppState>,
+    date: String,
+) -> Result<Vec<serde_json::Value>> {
+    let guard = lock_recover(&state.journal);
+    let journal = guard.as_ref().ok_or(AppError::NotConfigured)?;
+    journal.read_day(&date)
 }
 
 #[cfg(test)]

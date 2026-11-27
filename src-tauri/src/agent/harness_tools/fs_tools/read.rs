@@ -39,6 +39,13 @@ impl Tool for FsReadTool {
     fn policy(&self) -> PermissionPolicy {
         PermissionPolicy::Skip
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["path", "content"],
+            "properties": { "path": { "type": "string" }, "content": { "type": "string" } }
+        }))
+    }
     fn execute(&self, args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let wd = require_root(ctx)?;
         let path = resolve_path(args["path"].as_str().unwrap_or_default(), &wd);
@@ -68,6 +75,7 @@ impl Tool for FsReadTool {
         }
         if matches!(extract::kind(&path), Some("docx") | Some("xlsx") | Some("pdf")) {
             let max_chars = self.max_result_len() - EXTRACT_ENVELOPE_RESERVE;
+            crate::agent::read_ledger::note_read(ctx, &path);
             return match extract::extract_text(&path, max_chars) {
                 Ok(content) => Ok(ToolResult::ok(json!({
                     "path": path.display().to_string(),
@@ -86,6 +94,8 @@ impl Tool for FsReadTool {
         if bytes.contains(&0) {
             return Ok(ToolResult::err(ToolErrorCode::ExecutionError, format!("{} looks binary", path.display())));
         }
+        // B3.2: this read is what makes a later edit_file legitimate.
+        crate::agent::read_ledger::note_read(ctx, &path);
         Ok(ToolResult::ok(json!({
             "path": path.display().to_string(),
             "content": String::from_utf8_lossy(&bytes),

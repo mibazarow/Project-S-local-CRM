@@ -237,6 +237,13 @@ impl Tool for SysinfoTool {
     fn policy(&self) -> PermissionPolicy {
         PermissionPolicy::Skip
     }
+    fn output_contract(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "required": ["cpu", "memory", "uptime_secs"],
+            "properties": { "cpu": { "type": "object" }, "memory": { "type": "object" }, "uptime_secs": { "type": "integer" } }
+        }))
+    }
     fn execute(&self, _args: &Value, ctx: &ToolCtx) -> Result<ToolResult> {
         let wd = ctx.working_dir.clone().unwrap_or_else(|| PathBuf::from("/"));
         let mut sys = System::new();

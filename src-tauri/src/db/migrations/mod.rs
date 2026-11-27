@@ -57,7 +57,9 @@ const MIGRATIONS: &[(u32, Migration)] = &[
     (39, v31_40::migrate_v39),
     (40, v31_40::migrate_v40),
     (41, v41_50::migrate_v41),
-    (SCHEMA_VERSION as u32, v41_50::migrate_v42),
+    (42, v41_50::migrate_v42),
+    (43, v41_50::migrate_v43),
+    (SCHEMA_VERSION as u32, v41_50::migrate_v44),
 ];
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
@@ -90,7 +92,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(indexes, 9);
+        assert_eq!(indexes, 12);
 
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(version, SCHEMA_VERSION);

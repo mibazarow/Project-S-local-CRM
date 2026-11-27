@@ -30,10 +30,23 @@ pub(super) fn execute_tool_call(
     emit: &mut impl FnMut(AgentEvent),
 ) -> ToolResult {
     let result = execute_inner(catalog, tc, config, confirmer, always_allow, ctx, emit);
-    let max_len = match catalog.resolve(&tc.name) {
-        Resolution::Found(tool) => tool.max_result_len(),
+    let (max_len, contract) = match catalog.resolve(&tc.name) {
+        Resolution::Found(tool) => (tool.max_result_len(), tool.output_contract()),
         // Meta/unknown/hidden paths have no Tool object: the Tool trait default.
-        _ => 8_000,
+        _ => (8_000, None),
+    };
+    // B3.1: a successful result that does not match the tool's declared shape
+    // becomes a clear execution error for the model, never a silent "model
+    // answered nonsense" downstream.
+    let result = match (result.ok, result.data.as_ref(), contract) {
+        (true, Some(data), Some(contract)) => match crate::agent::result::check_contract(&contract, data) {
+            Some(mismatch) => ToolResult::err(
+                ToolErrorCode::ExecutionError,
+                format!("tool output does not match its declared contract: {mismatch}"),
+            ),
+            None => result,
+        },
+        _ => result,
     };
     attach_hint(result, &tc.name).capped(max_len)
 }
@@ -98,12 +111,23 @@ fn execute_inner(
             return ToolResult::err(ToolErrorCode::Hidden, format!("hidden: {reason}"))
         }
         Resolution::Unknown => {
-            return ToolResult::err(ToolErrorCode::UnknownTool, format!("unknown tool: {}", tc.name))
+            // B3.3: a familiar foreign name gets a hint naming the real tool
+            // instead of a bare "unknown tool".
+            let mut message = format!("unknown tool: {}", tc.name);
+            if let Some(hint) = crate::agent::argument_rules::unknown_tool_hint(&tc.name) {
+                message.push_str(&format!("\nHint: {hint}"));
+            }
+            return ToolResult::err(ToolErrorCode::UnknownTool, message);
         }
     };
 
     let args = coerce_args(&tool.parameters(), &tc.arguments);
-    if let Err(msg) = validate_args(&tool.parameters(), &args) {
+    if let Err(mut msg) = validate_args(&tool.parameters(), &args) {
+        // B3.3: "you used another tool's argument name" is a hint, not just
+        // a validation failure.
+        if let Some(hint) = crate::agent::argument_rules::argument_hint(&tc.name, &tc.arguments) {
+            msg.push_str(&format!("\nHint: {hint}"));
+        }
         return ToolResult::err(ToolErrorCode::InvalidArgs, msg);
     }
 

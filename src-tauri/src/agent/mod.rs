@@ -1,5 +1,6 @@
 // Agent loop core (SPEC 6.4): tool catalog, tool trait + result envelope,
 // finish_task, two-level permissions, lazy tool discovery, loop driver.
+pub mod argument_rules;
 pub mod browser_tool;
 pub mod calibration;
 pub mod catalog;
@@ -22,6 +23,7 @@ pub mod project_tools;
 pub mod prompt_budget;
 pub mod prompt_prefix;
 pub mod prompts;
+pub mod read_ledger;
 pub mod prep_log;
 pub mod result;
 pub mod screenshot_tool;

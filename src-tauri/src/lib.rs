@@ -4,6 +4,7 @@ mod brief;
 mod cdp;
 mod chat;
 mod commands;
+mod crash;
 mod config;
 mod confirm;
 mod db;
@@ -204,6 +205,8 @@ pub fn run() {
         .manage(AppState::new())
         .manage(Arc::new(AgentRegistry::new()))
         .setup(|app| {
+            // B4.2: panics go to Settings/logs/crash.log, capped at 8 KB.
+            crash::install();
             let app_cfg = app_config_dir(app.handle())?;
             let state = app.state::<AppState>();
             // Background emitters (the rename_chat, todowrite tools) reach
@@ -285,6 +288,7 @@ pub fn run() {
             commands::update::check_update,
             commands::settings::config_dir_path,
             commands::settings::read_config,
+            commands::journal_day,
             commands::settings::write_config,
             commands::projects::list_projects,
             commands::projects::create_project,
