@@ -209,7 +209,7 @@ scp -r "win:C:/path/Project-S/src-tauri/target/release/bundle" ./artifacts/windo
 
 ### 2026-11-30 07:55 UTC — macOS
 - Ветка: `master`
-- Коммит: `6f4e517` (тег `v1.3.5`)
+- Коммит: `749a774` (тег `v1.3.5`)
 - Сделано: убрана иконка и меню из строки меню macOS — `setup_tray`/`TrayAction` удалены из `lib.rs`, из `Cargo.toml` убран feature `tray-icon`, из фронтенда удалены `onTrayAction`/`TrayAction` и их подписка. Приложение теперь ведёт себя как обычное оконное, быстрая заметка остаётся на глобальном шорткате `Cmd/Ctrl+Shift+Space`. Версия поднята до **1.3.5** (`package.json`, `tauri.conf.json`, `Cargo.toml`), собран релиз, установлен в `/Applications/Project-S.app` (`CFBundleShortVersionString` = 1.3.5, ad-hoc `app.project-s.ru`). Релиз опубликован на GitHub: https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.3.5 (`Project-S-1.3.5-macOS-ARM.dmg` 21 717 952 Б, SHA256 `de57daade3fd36dd483184e70bc4a9cbe79bf697d46862f531915bb6bca971c6`, `.sha256.txt`, `RELEASE_NOTES_1.3.5.md`).
 - Влияние: только macOS UI/оболочка; общий код, БД (v44) и контракты агента не менялись. `scripts/check.sh` зелёный: Rust 1173 passed / 19 ignored, фронтенд 606.
 - Действие: `[ACTION: windows]` при следующей сборке — `git pull`, версия 1.3.5 (tray на Windows не использовался). `[ACTION: user]` — проверить, что в строке меню иконки нет.
