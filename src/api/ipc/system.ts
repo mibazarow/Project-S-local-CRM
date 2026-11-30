@@ -16,7 +16,6 @@ import type {
   ReindexDone,
   ReindexProgress,
   ReindexStatus,
-  TrayAction,
   UpdateInfo,
   WorkingDirInfo,
 } from "../types";
@@ -79,7 +78,7 @@ export const exportNotes = (destPath?: string) =>
   invoke<ExportSummary>("export_notes", { destPath: destPath ?? null });
 
 // Quick capture (SPEC quick capture slice): one entry from the capture modal
-// (global shortcut / tray menu). target "note" appends to the daily
+// (global shortcut). target "note" appends to the daily
 // Notes/Входящие note; target "task" creates a task, projectId null falls
 // back to the first project.
 export const quickCapture = (
@@ -133,11 +132,6 @@ export const onReindexDone = (handler: (payload: ReindexDone) => void) =>
 // Emitted by download_embed_model after each chunk of a model file.
 export const onEmbedModelProgress = (handler: (payload: EmbedModelProgress) => void) =>
   listen<EmbedModelProgress>("embed-model-progress", (e) => handler(e.payload));
-
-// Emitted by the tray menu after showing the window: routes «Быстрая
-// заметка» / «Новая задача» to the capture modal.
-export const onTrayAction = (handler: (payload: TrayAction) => void) =>
-  listen<TrayAction>("tray-action", (e) => handler(e.payload));
 
 // Emitted by the global CmdOrCtrl+Shift+Space shortcut after showing the
 // window: open the capture modal.

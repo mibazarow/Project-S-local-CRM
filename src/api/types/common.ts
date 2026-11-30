@@ -39,12 +39,6 @@ export interface AppErrorPayload {
   message: string;
 }
 
-// lib.rs TrayAction — payload of the "tray-action" event emitted by the
-// menu-bar menu after the window was shown; "quit" is handled natively.
-export interface TrayAction {
-  action: "open" | "quick-note" | "new-task";
-}
-
 // memory::MemoryDto — one global memory record (SPEC 6.3).
 export interface MemoryDto {
   id: number;

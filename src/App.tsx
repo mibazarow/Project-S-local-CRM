@@ -41,25 +41,16 @@ export default function App() {
   // default browser instead, for the whole app lifetime.
   useEffect(() => installExternalLinkHandler(), []);
 
-  // Quick capture entry points: the global shortcut opens note mode; the
-  // tray menu routes «Быстрая заметка» / «Новая задача» to the matching mode.
+  // Quick capture entry point: the global shortcut opens note mode.
   useEffect(() => {
     let cancelled = false;
     let unQuick: (() => void) | undefined;
-    let unTray: (() => void) | undefined;
     void ipc
       .onQuickCapture(() => setCaptureTarget("note"))
       .then((u) => (cancelled ? u() : (unQuick = u)));
-    void ipc
-      .onTrayAction(({ action }) => {
-        if (action === "quick-note") setCaptureTarget("note");
-        else if (action === "new-task") setCaptureTarget("task");
-      })
-      .then((u) => (cancelled ? u() : (unTray = u)));
     return () => {
       cancelled = true;
       unQuick?.();
-      unTray?.();
     };
   }, []);
 

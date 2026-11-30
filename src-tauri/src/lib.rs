@@ -53,76 +53,12 @@ use sync_util::lock_recover;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
-// Menu-bar (tray) entry point (SPEC quick capture slice): a left click on the
-// tray icon shows/focuses the main window; the menu routes «Быстрая заметка»
-// and «Новая задача» to the frontend as "tray-action" events (the window is
-// shown first), «Выход» exits natively.
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TrayAction {
-    action: String,
-}
-
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
-}
-
-fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-
-    let open = MenuItem::with_id(app, "open", "Открыть Project-S", true, None::<&str>)?;
-    let note = MenuItem::with_id(app, "quick-note", "Быстрая заметка", true, None::<&str>)?;
-    let task = MenuItem::with_id(app, "new-task", "Новая задача", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &open,
-            &note,
-            &task,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )?;
-
-    let mut builder = TrayIconBuilder::new()
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| {
-            match event.id.as_ref() {
-                "quit" => app.exit(0),
-                action @ ("open" | "quick-note" | "new-task") => {
-                    show_main_window(app);
-                    let _ = app.emit(
-                        "tray-action",
-                        TrayAction {
-                            action: action.into(),
-                        },
-                    );
-                }
-                _ => {}
-            }
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)?;
-    Ok(())
 }
 
 // Global CmdOrCtrl+Shift+Space (SUPER on macOS, CTRL elsewhere): shows the
@@ -271,8 +207,7 @@ pub fn run() {
                 search_reindex::start_timer(app.handle().clone());
                 spawn_auto_backup(&wd);
             }
-            // Quick capture entry points: menu-bar item + global shortcut.
-            setup_tray(app.handle())?;
+            // Quick capture entry point: global shortcut.
             setup_global_shortcut(app.handle());
             Ok(())
         })
