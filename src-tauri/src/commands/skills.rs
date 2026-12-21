@@ -55,6 +55,13 @@ pub(crate) async fn skills_install_builtin(
 }
 
 #[tauri::command]
+pub(crate) fn skills_delete(app: AppHandle, state: State<AppState>, name: String) -> Result<()> {
+    skills::delete(&state.working_dir()?, &name)?;
+    emit_skills_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
 pub(crate) fn skills_create(
     app: AppHandle,
     state: State<AppState>,

@@ -365,6 +365,7 @@ pub fn run() {
             commands::skills::skills_import,
             commands::skills::skills_install_builtin,
             commands::skills::skills_create,
+            commands::skills::skills_delete,
             commands::ops::create_backup,
             commands::ops::clear_tmp,
             commands::ops::backups_dir,

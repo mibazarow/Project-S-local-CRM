@@ -44,6 +44,8 @@ const MUTATING_SKIP_ALLOWLIST: &[&str] = &[
     "edit_file",
     "create_document",
     "create_spreadsheet",
+    // In-place .docx restyling inside the strictly-resolved project root.
+    "format_docx",
     // Notes vault edits: every path is resolved strictly inside notes_root.
     "notes_write",
     "notes_create",

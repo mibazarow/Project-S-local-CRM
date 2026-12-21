@@ -44,9 +44,11 @@ pub fn project_catalog() -> Catalog {
         Arc::new(crate::agent::edit_tools::EditFileTool::project()),
         Arc::new(crate::agent::edit_tools::ApplyPatchTool),
         // Native document generation (DOCX/PDF/MD/TXT/HTML + XLSX/CSV) with
-        // pure Rust writers; see doc_tools.rs for the safety rules.
+        // pure Rust writers; see doc_tools.rs for the safety rules. Existing
+        // .docx files are restyled in place by format_docx.
         Arc::new(crate::agent::doc_tools::CreateDocumentTool::project()),
         Arc::new(crate::agent::doc_tools::CreateSpreadsheetTool::project()),
+        Arc::new(crate::agent::doc_tools::FormatDocxTool::project()),
         // OCR of images and PDFs via the macOS Vision framework through an
         // embedded Swift helper; see ocr_tools.rs for the safety rules.
         Arc::new(crate::agent::ocr_tools::OcrTool),
@@ -143,7 +145,7 @@ mod tests {
     use serde_json::json;
     use std::fs;
 
-    const TOOL_NAMES: [&str; 63] = [
+    const TOOL_NAMES: [&str; 64] = [
         "finish_task",
         "search",
         "read_file",
@@ -153,6 +155,7 @@ mod tests {
         "apply_patch",
         "create_document",
         "create_spreadsheet",
+        "format_docx",
         "ocr",
         "pdf_merge",
         "pdf_split",

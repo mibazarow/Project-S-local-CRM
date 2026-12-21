@@ -24,8 +24,8 @@ const PAGE_H: f32 = 842.0;
 const MARGIN: f32 = 56.7;
 const CONTENT_W: f32 = PAGE_W - 2.0 * MARGIN;
 
-fn load_pdf_font() -> Result<ParsedFont> {
-    for path in PDF_FONT_CANDIDATES {
+fn load_font_from(paths: &[String], requested: Option<&str>) -> Result<ParsedFont> {
+    for path in paths {
         let Ok(bytes) = fs::read(path) else {
             continue;
         };
@@ -38,10 +38,54 @@ fn load_pdf_font() -> Result<ParsedFont> {
             return Ok(font);
         }
     }
-    Err(AppError::Invalid(format!(
-        "no Cyrillic-capable TTF font found on this system; tried: {}",
-        PDF_FONT_CANDIDATES.join(", ")
-    )))
+    match requested {
+        Some(name) => Err(AppError::Invalid(format!(
+            "PDF font \"{name}\" not found on this system or has no Cyrillic glyphs; tried {}",
+            paths.join(", ")
+        ))),
+        None => Err(AppError::Invalid(format!(
+            "no Cyrillic-capable TTF font found on this system; tried: {}",
+            PDF_FONT_CANDIDATES.join(", ")
+        ))),
+    }
+}
+
+// Font candidates for an explicitly requested family: the macOS system font
+// folders plus /Library/Fonts, as <name>.ttf (and the "Unicode" variant).
+fn font_candidates_for(name: &str) -> Option<Vec<String>> {
+    let name = name.trim();
+    let safe = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == ' ' || c == '-');
+    if !safe {
+        return None;
+    }
+    Some(vec![
+        format!("/System/Library/Fonts/Supplemental/{name}.ttf"),
+        format!("/System/Library/Fonts/Supplemental/{name} Unicode.ttf"),
+        format!("/System/Library/Fonts/{name}.ttf"),
+        format!("/Library/Fonts/{name}.ttf"),
+    ])
+}
+
+fn load_pdf_font(requested: Option<&str>) -> Result<ParsedFont> {
+    match requested {
+        None => load_font_from(
+            &PDF_FONT_CANDIDATES
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+            None,
+        ),
+        Some(name) => {
+            let candidates = font_candidates_for(name).ok_or_else(|| {
+                AppError::Invalid(format!("invalid PDF font name \"{name}\""))
+            })?;
+            load_font_from(&candidates, Some(name))
+        }
+    }
 }
 
 fn text_width_pt(font: &ParsedFont, text: &str, size: f32) -> f32 {
@@ -280,8 +324,8 @@ impl<'a> PdfWriter<'a> {
     }
 }
 
-pub(super) fn build_pdf(title: Option<&str>, blocks: &[Block]) -> Result<Vec<u8>> {
-    let font = load_pdf_font()?;
+pub(super) fn build_pdf(title: Option<&str>, blocks: &[Block], font_name: Option<&str>) -> Result<Vec<u8>> {
+    let font = load_pdf_font(font_name)?;
     let doc_title = title.map(str::trim).filter(|t| !t.is_empty()).unwrap_or("Document");
     let mut doc = PdfDocument::new(doc_title);
     let font_id = doc.add_font(&font);

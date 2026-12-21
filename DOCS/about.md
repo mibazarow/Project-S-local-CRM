@@ -55,7 +55,7 @@ AI-чат проекта и Харнес работают через один а
 | Терминал/процессы | `bash`/`shell` (PowerShell/cmd на Windows), `process_start/stop/list/logs` |
 | SSH | `ssh_exec`, `ssh_generate_key`, `ssh_install_key`, профили в `ssh_list_profiles` |
 | Git | `git_status/diff/log/commit/pull/push/branch` |
-| Документы | `create_document`, `create_spreadsheet`, `pdf_split/merge/fill_form/to_image`, `ocr`, `vision`, `image_transform`, `screenshot`, `macos_ui`, `clipboard_*` |
+| Документы | `create_document` (DOCX с выбором шрифта/кегля/выравнивания/полей/заливки шапки, PDF со шрифтом, HTML с CSS), `format_docx` (оформление существующего .docx без изменения текста), `create_spreadsheet`, `pdf_split/merge/fill_form/to_image`, `ocr`, `vision`, `image_transform`, `screenshot`, `macos_ui`, `clipboard_*` |
 | Планировщик | `schedule_create/list/pause/delete` — cron-запуски агента по расписанию |
 | Память/навыки | память агента, 38 встроенных скиллов (markdown-инструкции), `mcp_add` (MCP-серверы) |
 | Настройки | `settings_list/propose/apply` — агент предлагает изменения конфига, пользователь подтверждает |

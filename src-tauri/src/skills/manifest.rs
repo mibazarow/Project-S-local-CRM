@@ -548,6 +548,61 @@ pub fn list(wd: &Path) -> Vec<SkillInfo> {
     infos
 }
 
+// Deletes a user skill (its Settings/skills/user/<folder> tree). Builtin
+// skills can never be deleted this way; a broken user skill can still be
+// removed by its folder name so the list error row is clearable.
+pub fn delete(wd: &Path, name: &str) -> Result<()> {
+    let user_root = paths::skills_user_dir(wd);
+    let norm = normalize_skill_name(name);
+    let set = discover(wd);
+    if let Some(skill) = set
+        .skills
+        .iter()
+        .find(|s| !s.builtin && normalize_skill_name(&s.name) == norm)
+    {
+        if let Some(dir) = skill.path.parent() {
+            if dir.starts_with(&user_root) && dir != user_root {
+                fs::remove_dir_all(dir)?;
+                forget_disabled(wd, &skill.name)?;
+                return Ok(());
+            }
+        }
+    }
+    let raw = name.trim();
+    if !raw.is_empty() && !raw.contains(['/', '\\']) && raw != "." && raw != ".." {
+        let candidate = user_root.join(raw);
+        if candidate.parent() == Some(user_root.as_path())
+            && candidate.join(paths::SKILL_FILE).is_file()
+        {
+            fs::remove_dir_all(&candidate)?;
+            forget_disabled(wd, raw)?;
+            return Ok(());
+        }
+    }
+    if set
+        .skills
+        .iter()
+        .any(|s| s.builtin && normalize_skill_name(&s.name) == norm)
+    {
+        return Err(AppError::Invalid(format!(
+            "skill \"{name}\" is builtin and cannot be deleted"
+        )));
+    }
+    Err(AppError::Invalid(format!("skill not found: {name}")))
+}
+
+// Drops a deleted skill from enabled.json's disabled list (no-op when it was
+// not listed there).
+fn forget_disabled(wd: &Path, name: &str) -> Result<()> {
+    let mut disabled: BTreeSet<String> = disabled_names(wd).into_iter().collect();
+    if disabled.remove(name) {
+        let value = json!({ "disabled": disabled.into_iter().collect::<Vec<_>>() });
+        fs::create_dir_all(paths::skills_dir(wd))?;
+        fs::write(paths::skills_enabled_file(wd), serde_json::to_string_pretty(&value)?)?;
+    }
+    Ok(())
+}
+
 pub fn set_enabled(wd: &Path, name: &str, enabled: bool) -> Result<()> {
     if !discover(wd).skills.iter().any(|s| s.name == name) {
         return Err(AppError::Invalid(format!("skill not found: {name}")));
@@ -834,6 +889,39 @@ mod tests {
         assert!(dup_err.error.as_deref().unwrap().contains("conflicts with user skill"));
         let dup_ok = infos.iter().find(|i| i.name == "dup" && i.error.is_none()).unwrap();
         assert!(!dup_ok.builtin);
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    #[test]
+    fn delete_removes_user_skills_only_and_clears_enabled_state() {
+        let wd = temp_test_dir("skills-delete");
+        let user = paths::skills_user_dir(&wd);
+        write_skill(&user, "mine", "---\nname: mine\ndescription: user skill\n---\nBody.\n");
+        write_skill(&user, "broken", "no frontmatter\n");
+        write_skill(
+            &paths::skills_builtin_dir(&wd),
+            "core",
+            "---\nname: core\ndescription: builtin skill\n---\nB.\n",
+        );
+        fs::write(paths::skills_enabled_file(&wd), "{ \"disabled\": [\"mine\"] }").unwrap();
+
+        delete(&wd, "mine").unwrap();
+        assert!(!user.join("mine").exists());
+        let raw: Value =
+            serde_json::from_str(&fs::read_to_string(paths::skills_enabled_file(&wd)).unwrap())
+                .unwrap();
+        assert_eq!(raw["disabled"], json!([]));
+
+        // a broken user skill row is removable by its folder name
+        delete(&wd, "broken").unwrap();
+        assert!(!user.join("broken").exists());
+
+        // builtins are refused and survive; unknown names are not_found-like errors
+        let err = delete(&wd, "core").unwrap_err().to_string();
+        assert!(err.contains("builtin"), "{err}");
+        assert!(paths::skills_builtin_dir(&wd).join("core/SKILL.md").is_file());
+        assert!(delete(&wd, "ghost").is_err());
+        assert!(delete(&wd, "..").is_err());
         fs::remove_dir_all(&wd).unwrap();
     }
 

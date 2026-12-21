@@ -31,5 +31,8 @@ export const skillsCreate = (
     overwrite: overwrite ?? null,
   });
 
+export const skillsDelete = (name: string) =>
+  invoke<void>("skills_delete", { name });
+
 export const onSkillsChanged = (handler: () => void) =>
   listen<unknown>("skills-changed", () => handler());

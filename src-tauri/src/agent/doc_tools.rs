@@ -15,14 +15,17 @@
 mod create_document;
 mod create_spreadsheet;
 mod docx;
+mod format_docx;
 mod markdown;
 mod paths;
 mod pdf;
 mod spreadsheet;
+mod style;
 mod text_html;
 
 pub use create_document::CreateDocumentTool;
 pub use create_spreadsheet::CreateSpreadsheetTool;
+pub use format_docx::FormatDocxTool;
 
 #[cfg(test)]
 mod tests {
@@ -129,6 +132,58 @@ mod tests {
     }
 
     #[test]
+    fn create_document_docx_honors_style_options() {
+        let (root, ctx) = project_env("dt-docx-style");
+        let r = CreateDocumentTool::project()
+            .execute(
+                &json!({
+                    "path": "styled.docx",
+                    "format": "docx",
+                    "markdown": "Первый абзац.\n\n| Товар | Цена |\n| --- | --- |\n| Альфа | 100 |\n",
+                    "font": "Arial",
+                    "font_size": 12,
+                    "table_font_size": 11,
+                    "alignment": "justify",
+                    "line_spacing": 1.15,
+                    "space_after": 8,
+                    "margins_mm": 20,
+                    "table_header_fill": "#d9d9d9",
+                    "table_header_bold": true,
+                }),
+                &ctx,
+            )
+            .unwrap();
+        assert!(r.ok, "{:?}", r.error);
+        let file = fs::read(root.join("styled.docx")).unwrap();
+        let mut ar = zip_open(&file);
+        let xml = zip_read(&mut ar, "word/document.xml");
+        assert!(xml.contains("w:ascii=\"Arial\""), "{xml}");
+        assert!(xml.contains("w:sz w:val=\"24\""), "body 12pt");
+        assert!(xml.contains("w:sz w:val=\"22\""), "table 11pt");
+        assert!(xml.contains("w:jc w:val=\"both\""), "justify");
+        assert!(xml.contains("w:line=\"276\""), "1.15 line spacing");
+        assert!(xml.contains("w:after=\"160\""), "8pt after");
+        assert!(xml.contains("w:top=\"1134\""), "20 mm margins");
+        assert!(xml.contains("w:fill=\"D9D9D9\""), "header fill");
+        assert!(xml.contains("<w:b />") || xml.contains("<w:b/>"), "header bold");
+        let styles = zip_read(&mut ar, "word/styles.xml");
+        assert!(styles.contains("Arial"), "{styles}");
+        let err = CreateDocumentTool::project()
+            .execute(&json!({ "path": "bad.docx", "format": "docx", "markdown": "x", "alignment": "middle" }), &ctx)
+            .unwrap()
+            .error
+            .unwrap();
+        assert_eq!(err.code, "invalid_args");
+        let err = CreateDocumentTool::project()
+            .execute(&json!({ "path": "bad2.docx", "format": "docx", "markdown": "x", "table_header_fill": "nope" }), &ctx)
+            .unwrap()
+            .error
+            .unwrap();
+        assert_eq!(err.code, "invalid_args");
+        fs::remove_dir_all(ctx.working_dir.unwrap()).unwrap();
+    }
+
+    #[test]
     fn create_document_text_formats_and_extension_mismatch() {
         let (root, ctx) = project_env("dt-text");
         let r = CreateDocumentTool::project()
@@ -158,7 +213,21 @@ mod tests {
         assert!(r.ok, "{:?}", r.error);
         let html = fs::read_to_string(root.join("c.html")).unwrap();
         assert!(html.starts_with("<!DOCTYPE html>"));
-        assert!(html.contains("<pre>a &lt; b &amp; c</pre>"));
+        assert!(html.contains("<p>a &lt; b &amp; c</p>"), "{html}");
+        assert!(html.contains("<style>"));
+        // A requested font family lands in the stylesheet as CSS.
+        let r = CreateDocumentTool::project()
+            .execute(
+                &json!({ "path": "e.html", "format": "html", "markdown": "# Заголовок\n\nтекст", "font": "Arial", "font_size": 12, "alignment": "justify" }),
+                &ctx,
+            )
+            .unwrap();
+        assert!(r.ok, "{:?}", r.error);
+        let html = fs::read_to_string(root.join("e.html")).unwrap();
+        assert!(html.contains("font-family:\"Arial\", sans-serif"), "{html}");
+        assert!(html.contains("font-size:12pt"));
+        assert!(html.contains("text-align:justify"));
+        assert!(html.contains("<h1>Заголовок</h1>"), "{html}");
 
         let r = CreateDocumentTool::project()
             .execute(

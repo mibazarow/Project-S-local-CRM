@@ -10,11 +10,12 @@ use super::paths::{
     content_cap_error, extension, guard_target, resolve_target, write_atomic, MAX_CONTENT_BYTES,
 };
 use super::pdf::build_pdf;
+use super::style::DocStyle;
 use super::super::harness_tools::{in_default_territory, resolve_path};
 use super::super::project_tools::{envelope, require_root};
 use super::super::result::{ToolErrorCode, ToolResult};
 use super::super::tool::{PermissionPolicy, Tool, ToolClass, ToolCtx};
-use super::text_html::{html_wrapper, plain_with_title};
+use super::text_html::{html_page, plain_with_title};
 use crate::error::Result;
 use serde_json::{json, Value};
 
@@ -36,7 +37,7 @@ impl Tool for CreateDocumentTool {
         "create_document"
     }
     fn description(&self) -> &str {
-        "Create a document from Markdown with native Rust writers (no external tools). format: docx|pdf|md|txt|html, and the path extension must match it. Markdown supports headings (#..######), paragraphs, bullet (-, *) and numbered lists, fenced code blocks and pipe tables. DOCX gets a title, sized headings, indented lists, monospace code and bordered tables; PDF uses a Cyrillic-capable macOS system font with word wrap and multi-page pagination; md/txt write the Markdown as-is; html wraps it in a minimal escaped page. Existing files are only replaced with overwrite=true. path is project-relative (project agent) or absolute/~/working-dir-relative (harness agent)."
+        "Create a document from Markdown with native Rust writers (no external tools).\nformat: docx|pdf|md|txt|html, and the path extension must match it. Markdown supports headings (#..######), paragraphs, bullet (-, *) and numbered lists, fenced code blocks and pipe tables. DOCX gets a title, sized headings, indented lists, monospace code and bordered tables; PDF uses a Cyrillic-capable macOS system font with word wrap and multi-page pagination; md/txt write the Markdown as-is; html renders the Markdown into real HTML with a stylesheet. Formatting options: font (font family for DOCX/PDF/HTML, e.g. \"Arial\"), font_size (body points), table_font_size, alignment (left|center|right|justify), line_spacing (multiplier), space_after (points), margins_mm (DOCX page margins), table_header_fill (hex color for the first table row) and table_header_bold. Existing files are only replaced with overwrite=true. path is project-relative (project agent) or absolute/~/working-dir-relative (harness agent)."
     }
     fn parameters(&self) -> Value {
         json!({
@@ -46,6 +47,15 @@ impl Tool for CreateDocumentTool {
                 "format": { "type": "string", "enum": ["docx", "pdf", "md", "txt", "html"] },
                 "title": { "type": "string" },
                 "markdown": { "type": "string" },
+                "font": { "type": "string" },
+                "font_size": { "type": "number" },
+                "table_font_size": { "type": "number" },
+                "alignment": { "type": "string", "enum": ["left", "center", "right", "justify"] },
+                "line_spacing": { "type": "number" },
+                "space_after": { "type": "number" },
+                "margins_mm": { "type": "number" },
+                "table_header_fill": { "type": "string" },
+                "table_header_bold": { "type": "boolean" },
                 "overwrite": { "type": "boolean" }
             },
             "required": ["path", "format", "markdown"],
@@ -94,13 +104,17 @@ impl Tool for CreateDocumentTool {
         if let Err(r) = guard_target(&path, args) {
             return Ok(r);
         }
+        let style = match DocStyle::from_args(args) {
+            Ok(s) => s,
+            Err(r) => return Ok(r),
+        };
         let blocks = parse_markdown(markdown);
         let bytes = match format {
-            "docx" => build_docx(title, &blocks)?,
-            "pdf" => build_pdf(title, &blocks)?,
+            "docx" => build_docx(title, &blocks, &style)?,
+            "pdf" => build_pdf(title, &blocks, style.font.as_deref())?,
             "md" => plain_with_title(title, markdown, true).into_bytes(),
             "txt" => plain_with_title(title, markdown, false).into_bytes(),
-            "html" => html_wrapper(title, markdown).into_bytes(),
+            "html" => html_page(title, &blocks, &style).into_bytes(),
             other => {
                 return Ok(ToolResult::err(
                     ToolErrorCode::InvalidArgs,

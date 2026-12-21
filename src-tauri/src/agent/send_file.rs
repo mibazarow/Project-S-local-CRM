@@ -116,66 +116,91 @@ impl Tool for SendFileTool {
             "other"
         };
 
-        // Append the assistant turn, then link the saved file to it.
-        let message_id = {
-            let guard = lock_recover(&state.db);
-            let conn = match guard.as_ref() {
-                Some(c) => c,
-                None => {
-                    return Ok(ToolResult::err(
-                        ToolErrorCode::ExecutionError,
-                        "database not configured",
-                    ))
-                }
-            };
-            let msg = match chat::append_message(
-                conn,
-                chat_id,
-                Role::Assistant,
-                Some(caption),
-                &[],
-                None,
-                None,
-            ) {
-                Ok(m) => m,
-                Err(e) => return Ok(fail(e)),
-            };
-            let reference = AttachmentRef {
-                name: name.clone(),
-                saved_path: saved_path.clone(),
-                kind: kind.to_string(),
-                is_image,
-            };
-            if let Err(e) = attachments::save_message_attachments(conn, msg.id, &[reference]) {
-                return Ok(fail(e));
-            }
-            msg.id
-        };
-
-        // Tell an open chat UI about the new agent file so it renders at once.
-        if let Some(emitter) = lock_recover(&state.emitter).as_ref() {
-            emitter.emit_event(
-                "agent-file",
-                json!({
-                    "chatId": chat_id,
-                    "messageId": message_id,
-                    "name": name,
-                    "path": saved_path,
-                    "kind": kind,
-                    "isImage": is_image,
-                    "caption": caption,
-                }),
-            );
-        }
+        // The attachment turn is persisted once the tool result of this call
+        // is in the transcript (flush_pending from the run bridge): appending
+        // it here would close the open tool_calls group without the result
+        // and the next request would read this call as cancelled.
+        lock_recover(&state.pending_agent_files).push(PendingAgentFile {
+            chat_id,
+            name: name.clone(),
+            saved_path: saved_path.clone(),
+            kind: kind.to_string(),
+            is_image,
+            caption: caption.to_string(),
+        });
 
         Ok(ToolResult::ok(json!({
             "sent": true,
-            "messageId": message_id,
             "name": name,
             "kind": kind,
             "path": saved_path,
         })))
     }
+}
+
+// One queued send_file attachment: everything needed to append the assistant
+// turn once the transcript is safe for it.
+#[derive(Debug, Clone)]
+pub struct PendingAgentFile {
+    pub chat_id: i64,
+    pub name: String,
+    pub saved_path: String,
+    pub kind: String,
+    pub is_image: bool,
+    pub caption: String,
+}
+
+// Persists the queued send_file turns and emits the "agent-file" event for
+// each. Called by the run bridge right after the last tool result of a tool
+// round is appended (and once more before the final answer), so the order in
+// the transcript stays: assistant(tool_calls) -> tool(result) -> assistant
+// (attachment). Errors are best-effort: a lost attachment event must not
+// break the run.
+pub fn flush_pending(state: &crate::state::AppState, conn: &Connection) -> Vec<i64> {
+    let pending: Vec<PendingAgentFile> = {
+        let mut q = lock_recover(&state.pending_agent_files);
+        std::mem::take(&mut *q)
+    };
+    let mut ids = Vec::with_capacity(pending.len());
+    for item in pending {
+        let msg = match chat::append_message(
+            conn,
+            item.chat_id,
+            Role::Assistant,
+            Some(&item.caption),
+            &[],
+            None,
+            None,
+        ) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let reference = AttachmentRef {
+            name: item.name.clone(),
+            saved_path: item.saved_path.clone(),
+            kind: item.kind.clone(),
+            is_image: item.is_image,
+        };
+        if attachments::save_message_attachments(conn, msg.id, &[reference]).is_err() {
+            continue;
+        }
+        if let Some(emitter) = lock_recover(&state.emitter).as_ref() {
+            emitter.emit_event(
+                "agent-file",
+                json!({
+                    "chatId": item.chat_id,
+                    "messageId": msg.id,
+                    "name": item.name,
+                    "path": item.saved_path,
+                    "kind": item.kind,
+                    "isImage": item.is_image,
+                    "caption": item.caption,
+                }),
+            );
+        }
+        ids.push(msg.id);
+    }
+    ids
 }
 
 // Resolves the requested path within the run's scope and returns the canonical
@@ -292,10 +317,16 @@ mod tests {
         assert!(r.ok, "{:?}", r.error);
         assert_eq!(r.data.as_ref().unwrap()["kind"], "document");
         assert_eq!(r.data.as_ref().unwrap()["path"], "отчёт.md");
-        let message_id = r.data.as_ref().unwrap()["messageId"].as_i64().unwrap();
+
+        // The turn is queued until the tool result is persisted: flushing is
+        // what appends the attachment message and emits the UI event.
+        let conn = state.db.lock().unwrap();
+        let flushed = flush_pending(&state, conn.as_ref().unwrap());
+        assert_eq!(flushed.len(), 1);
+        let message_id = flushed[0];
+        assert!(flush_pending(&state, conn.as_ref().unwrap()).is_empty());
 
         // The assistant turn carries the attachment and shows up in history.
-        let conn = state.db.lock().unwrap();
         let history = chat::load_history(conn.as_ref().unwrap(), chat_id, false).unwrap();
         let last = history.last().unwrap();
         assert_eq!(last.role, Role::Assistant);
@@ -307,6 +338,49 @@ mod tests {
         assert_eq!(msg.attachments[0].name, "отчёт.md");
         assert_eq!(msg.attachments[0].saved_path, "отчёт.md");
         assert_eq!(msg.attachments[0].kind, "document");
+        drop(conn);
+        fs::remove_dir_all(&wd).unwrap();
+    }
+
+    #[test]
+    fn flushed_attachment_keeps_the_tool_call_group_closed() {
+        // The transcript the model sees after a send_file call: the attachment
+        // turn is queued and flushed only after the tool result, so the
+        // assistant(tool_calls) -> tool(result) group stays intact and the
+        // sanitizer does not rewrite the call as "cancelled".
+        let (wd, state, pid) = setup("send-flush-order");
+        let conn = state.db.lock().unwrap();
+        let chat_id = chat::ensure_project_chat(conn.as_ref().unwrap(), pid).unwrap();
+        let root = paths::projects_dir(&wd).join("proj");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("акт.docx"), "doc").unwrap();
+        let calls = vec![
+            llm::ToolCall::new("c1".into(), "send_file".into(), json!({ "path": "акт.docx" }).to_string()),
+            llm::ToolCall::new("c2".into(), "read_file".into(), json!({ "rel_path": "акт.docx" }).to_string()),
+        ];
+        chat::append_message(conn.as_ref().unwrap(), chat_id, Role::Assistant, None, &calls, None, None)
+            .unwrap();
+        drop(conn);
+
+        let ctx = project_ctx(&state, &wd, pid, chat_id);
+        let r = SendFileTool
+            .execute(&json!({ "path": "акт.docx", "caption": "готово" }), &ctx)
+            .unwrap();
+        assert!(r.ok, "{:?}", r.error);
+        // First tool result of the group: flushing now would close the group
+        // early, so the bridge waits for the whole round.
+        let conn = state.db.lock().unwrap();
+        chat::append_message(conn.as_ref().unwrap(), chat_id, Role::Tool, Some("{\"ok\":true}"), &[], Some("c1"), None)
+            .unwrap();
+        chat::append_message(conn.as_ref().unwrap(), chat_id, Role::Tool, Some("{\"ok\":true}"), &[], Some("c2"), None)
+            .unwrap();
+        assert_eq!(flush_pending(&state, conn.as_ref().unwrap()).len(), 1);
+
+        let hist = chat::load_history(conn.as_ref().unwrap(), chat_id, false).unwrap();
+        let roles: Vec<Role> = hist.iter().map(|m| m.role).collect();
+        assert_eq!(roles, [Role::Assistant, Role::Tool, Role::Tool, Role::Assistant]);
+        assert_eq!(hist[1].text_content(), Some("{\"ok\":true}"));
+        assert_eq!(hist[3].text_content(), Some("готово"));
         drop(conn);
         fs::remove_dir_all(&wd).unwrap();
     }

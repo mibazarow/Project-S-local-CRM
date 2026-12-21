@@ -507,6 +507,9 @@ fn run_agent_inner(
             .map(|rows| rows > 0)
             .unwrap_or(false);
         if chat_exists {
+            // send_file attachments queued during the run land after the whole
+            // tool_calls group and its results are in the transcript.
+            let _ = crate::agent::send_file::flush_pending(&thread_state, conn);
             persist_final_answer(conn, chat_id, &result)?;
             // Q.md item 7: a finished scheduled run (run_at/cron) marks its
             // schedule unread and reports the result through a macOS

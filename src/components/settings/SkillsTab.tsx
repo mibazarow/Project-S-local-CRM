@@ -90,6 +90,13 @@ export default function SkillsTab({ active }: { active: boolean }) {
       .finally(() => setSkillsBusy(false));
   };
 
+  // Deletes a user skill from Settings/skills/user/; builtins have no button.
+  const deleteSkill = (name: string) => {
+    setSkillsError(null);
+    setSkillNote(null);
+    void ipc.skillsDelete(name).catch((e) => setSkillsError(errMsg(e)));
+  };
+
   // skills_create emits skills-changed, so the list refreshes on its own.
   const createSkill = (e: FormEvent) => {
     e.preventDefault();
@@ -269,6 +276,15 @@ export default function SkillsTab({ active }: { active: boolean }) {
                     <div className="c">{s.error}</div>
                   </div>
                   {s.builtin && <span className="badge">встроенный</span>}
+                  {!s.builtin && (
+                    <button
+                      className="ghost-btn small danger"
+                      title="Удалить пользовательский скилл"
+                      onClick={() => deleteSkill(s.name)}
+                    >
+                      Удалить
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div key={`${s.name}-${i}`} className="skill-item">
@@ -277,6 +293,15 @@ export default function SkillsTab({ active }: { active: boolean }) {
                     <div className="c">{s.description}</div>
                   </div>
                   {s.builtin && <span className="badge">встроенный</span>}
+                  {!s.builtin && (
+                    <button
+                      className="ghost-btn small danger"
+                      title="Удалить пользовательский скилл"
+                      onClick={() => deleteSkill(s.name)}
+                    >
+                      Удалить
+                    </button>
+                  )}
                   <Switch
                     aria-label={`Скилл ${s.name}`}
                     checked={s.enabled}

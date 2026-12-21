@@ -207,6 +207,14 @@ scp -r "win:C:/path/Project-S/src-tauri/target/release/bundle" ./artifacts/windo
 - Статус: waiting | done
 ```
 
+### 2026-12-21 09:00 UTC — macOS
+- Ветка: `master`
+- Коммит: `886b164`
+- Сделано: закрыты пункты `PROBLEM_DOCUMENTS.md` (заведены в `DOCS/Q.md` и удалены после проверки). (1) `create_document`: у DOCX появились опции `font`, `font_size`, `table_font_size`, `alignment`, `line_spacing`, `space_after`, `margins_mm`, `table_header_fill`, `table_header_bold`; у PDF — выбор шрифта (`font`, поиск TTF в системных папках); HTML теперь рендерит Markdown в настоящие теги со стилями (а не `<pre>` с экранированной разметкой), шрифт/размер/выравнивание идут в CSS. (2) Новый инструмент `format_docx` (project + harness, каталоги 64/76, `invariants` allowlist): оформляет существующий `.docx` на месте без изменения текста — шрифт (включая `styles.xml`/`docDefaults`), кегль, выравнивание, межстрочный интервал, отступ после абзаца, поля страницы, заливка и жирный шапки таблицы; XML переписывается через минимальный DOM с соблюдением порядка OOXML-элементов, пакет собирается атомарно. (3) `create_skill`: `entry`, `scripts: [{path, content}]`, `timeout_sec` сохраняются в frontmatter, файлы скриптов пишутся в папку скилла, пути валидируются. (4) Удаление пользовательских скиллов: `skills::delete`, команда `skills_delete`, кнопка «Удалить» в настройках (только у user-скиллов). (5) `send_file`: вложение больше не пишется в историю посреди группы `tool_calls` — вложение ставится в очередь (`AppState.pending_agent_files`) и дописывается после результата инструмента (`send_file::flush_pending` из `chat/run/bridge.rs`), поэтому санитайзер не превращает вызов в `cancelled: tool result missing`.
+- Влияние: новый инструмент `format_docx` в project/harness каталогах, новые необязательные поля `create_skill` и `create_document`; схема БД и контракты платформенного слоя не менялись. Тесты: Rust 1180 passed / 19 ignored, фронтенд 606, `tsc` и `clippy` зелёные. Сборка приложения не выполнялась.
+- Действие: `[ACTION: windows]` при следующей сборке — `git pull`, `cargo test`; платформенного кода не добавлено. `[ACTION: user]` — проверить `format_docx` на реальном акте после сборки.
+- Статус: done
+
 ### 2026-11-30 07:55 UTC — macOS
 - Ветка: `master`
 - Коммит: `749a774` (тег `v1.3.5`)

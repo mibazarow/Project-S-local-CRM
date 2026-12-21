@@ -29,6 +29,11 @@ pub struct AppState {
     // B3.2: files read in this session (path -> stamp at read time). A run
     // thread builds its own AppState, so the ledger is session-scoped.
     pub read_ledger: Mutex<std::collections::HashMap<std::path::PathBuf, crate::agent::read_ledger::Stamp>>,
+    // send_file turns waiting for their tool result to be persisted: the
+    // attachment turn must land after the tool result message, never in the
+    // middle of the tool_calls group (otherwise the sanitizer closes the
+    // group early and the model sees the call as cancelled).
+    pub pending_agent_files: Mutex<Vec<crate::agent::send_file::PendingAgentFile>>,
 }
 
 // Minimal UI event sink behind AppState.emitter (see field comment).

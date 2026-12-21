@@ -21,7 +21,7 @@ pub use exec::SkillExecTool;
 pub use import::{
     create, import, install_builtin, sync_builtin, CreateSkillTool, ImportResult,
 };
-pub use manifest::{list, set_enabled, short_list, SkillInfo, SkillTool};
+pub use manifest::{delete, list, set_enabled, short_list, SkillInfo, SkillTool};
 // The repeat detector the run path calls after every completed agent run
 // (SPEC 6.2 Q20 skill proposals).
 pub use proposals::{proposal_event_payload, record_run, RunSummary};

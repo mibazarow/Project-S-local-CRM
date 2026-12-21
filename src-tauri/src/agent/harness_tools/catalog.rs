@@ -89,9 +89,11 @@ pub fn harness_catalog() -> Catalog {
         Arc::new(super::super::edit_tools::EditFileTool::harness()),
         Arc::new(super::super::edit_tools::ApplyPatchTool),
         // Native document generation (DOCX/PDF/MD/TXT/HTML + XLSX/CSV) with
-        // pure Rust writers; see doc_tools.rs for the safety rules.
+        // pure Rust writers; see doc_tools.rs for the safety rules. Existing
+        // .docx files are restyled in place by format_docx.
         Arc::new(super::super::doc_tools::CreateDocumentTool::harness()),
         Arc::new(super::super::doc_tools::CreateSpreadsheetTool::harness()),
+        Arc::new(super::super::doc_tools::FormatDocxTool::harness()),
         // OCR of images and PDFs via the macOS Vision framework through an
         // embedded Swift helper; see ocr_tools.rs for the safety rules.
         Arc::new(super::super::ocr_tools::OcrTool),
@@ -210,7 +212,7 @@ mod tests {
     use serde_json::json;
     use std::fs;
 
-    const DEFERRED_NAMES: [&str; 75] = [
+    const DEFERRED_NAMES: [&str; 76] = [
         "fs_read",
         "fs_list",
         "fs_write",
@@ -228,6 +230,7 @@ mod tests {
         "apply_patch",
         "create_document",
         "create_spreadsheet",
+        "format_docx",
         "ocr",
         "pdf_merge",
         "pdf_split",
