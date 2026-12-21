@@ -162,13 +162,13 @@ scp -r "win:C:/path/Project-S/src-tauri/target/release/bundle" ./artifacts/windo
 ## 5. Текущее состояние (обновлять при изменениях)
 
 - **Разработка продукта — только на macOS.** Windows/Linux: порт, платформенный слой, сборка.
-- Версия: **1.3.5**, macOS опубликована; Windows 1.3.x — позже (VM недоступна), актуальная опубликованная для Windows — 1.2.1.
+- Версия: **1.4.0**, macOS опубликована; Windows 1.3.x — позже (VM недоступна), актуальная опубликованная для Windows — 1.2.1.
 - Ветка: **master**; remotes: `origin` — GitVerse (основной), `github` — GitHub (зеркало кода и релизов).
 - Схема БД: **v44**.
 - Встроенных скиллов: **38**.
 - Модель эмбеддингов: **не в git и не в бандле** (с 1.0.3); ~300 МБ, приложение скачивает разово после онбординга (UI-прогресс, повтор при ошибке); без неё — только FTS-поиск.
-- macOS: рабочая сборка, aarch64. **Релиз 1.3.5 (актуальный) опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.3.5 (tag `v1.3.5`, commit `749a774`); ассеты `Project-S-1.3.5-macOS-ARM.dmg` — 21 717 952 Б, SHA256 `de57daade3fd36dd483184e70bc4a9cbe79bf697d46862f531915bb6bca971c6`, `.sha256.txt`, `RELEASE_NOTES_1.3.5.md`. В 1.3.5 убрана иконка и меню из строки меню macOS (tray), приложение ведёт себя как обычное оконное. Зеркало на GitVerse не сделано: в этом каталоге remote только GitHub.
-- macOS, предыдущий релиз. **Публичный релиз 1.3.4 опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.3.4 (tag `v1.3.4`, commit `a73bd72`); ассеты `Project-S-1.3.4-macOS-ARM.dmg` — 21 799 802 Б, SHA256 `d4c8fde26bba47203d14ce2d94caee5849cb759257f3c07cb4917f2e6c60a508`, `.sha256.txt`, `RELEASE_NOTES_1.3.4.md`. Зеркало на GitVerse не сделано.
+- macOS: рабочая сборка, aarch64. **Релиз 1.4.0 (актуальный) опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.4.0 (tag `v1.4.0`, commit `7ebaa14`); ассеты `Project-S-1.4.0-macOS-ARM.dmg` — 21 643 044 Б, SHA256 `0a971fcd08ac66f5fc53c511ec09b2de1fb0a4d9a457ea947e2e85e21660f1b3`, `.sha256.txt`, `RELEASE_NOTES_1.4.0.md`. В 1.4.0 вошли редизайн интерфейса с анимациями, оформление .docx (`create_document` + `format_docx`), скриптовые скиллы и удаление пользовательских скиллов, исправление порядка `send_file`. Установлен в `/Applications/Project-S.app` (`CFBundleShortVersionString` = 1.4.0, ad-hoc `app.project-s.ru`). Зеркало на GitVerse не сделано: в этом каталоге remote только GitHub.
+- macOS, предыдущий релиз. **Публичный релиз 1.3.5 опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.3.5 (tag `v1.3.5`, commit `749a774`); ассеты `Project-S-1.3.5-macOS-ARM.dmg` — 21 717 952 Б, SHA256 `de57daade3fd36dd483184e70bc4a9cbe79bf697d46862f531915bb6bca971c6`, `.sha256.txt`, `RELEASE_NOTES_1.3.5.md`. Зеркало на GitVerse не сделано.
 - Релиз 1.2.1 (для истории): **на GitVerse:** https://gitverse.ru/mibazarow/Project-S-local-CRM/releases/tag/v1.2.1 (tag `v1.2.1`, commit `a5082f6`, release id `548946225`) **и зеркалён на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.2.1 (release id `426455599`, те же 5 ассетов). Ассет `Project-S-1.2.1-macOS-ARM.dmg` — 21 716 067 байт, SHA256 `b4de296e7de45f06ad0c3eb6fa71f018d710b356eaa07d422339aa532ee89b96`; контрольная сумма отдельным `.sha256.txt`. Сборка ad-hoc с постоянным идентификатором `app.project-s.ru`, не нотаризована; 1.2.1 установлен в `/Applications/Project-S.app`.
 - Windows: **рабочая сборка 1.2.1 собрана 2026-10-28 на `a5082f6`** скриптом `scripts/windows/build.ps1`. ZIP для GitVerse `Project-S-1.2.1-Windows-x64-Setup.zip` — 14 518 651 байт, SHA256 `91df51779957ba72589d4a05a6b1b694be5bef702f88dfb074978cb289a0890b`; внутри NSIS `Project-S 1.2.1 Windows x64 Setup.exe` — 14 535 129 байт, SHA256 `782d486685d7c46656f6127b0815ad33366fe2bdfcbfb8a78c20c9f82d42c8fd`. GitVerse не принимает `.exe`, поэтому в релизе ZIP. На Windows эмбеддинги считаются на CPU: CoreML EP запрашивается только на macOS. **1.2.1 не установлен**, GUI не запускался.
 - Windows, установленная копия: предыдущая сборка per-user; 1.2.0 не установлен, GUI не проверялся.
@@ -206,6 +206,14 @@ scp -r "win:C:/path/Project-S/src-tauri/target/release/bundle" ./artifacts/windo
 - Действие: <что сделать / user|macos> — или [DONE]
 - Статус: waiting | done
 ```
+
+### 2026-12-21 10:30 UTC — macOS
+- Ветка: `master`
+- Коммит: `7ebaa14` (тег `v1.4.0`)
+- Сделано: версия поднята до **1.4.0** (`package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`). `scripts/check.sh` зелёный (Rust 1180 passed / 19 ignored, фронтенд 606, tsc, vite build). Собран релиз `npm run app:build`: `Project-S_1.4.0_aarch64.dmg` (21 643 044 Б), подпись ad-hoc `app.project-s.ru`, внутри версия 1.4.0. Установлен в `/Applications/Project-S.app` через `npm run app:update`. Релиз опубликован на GitHub: https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.4.0; ассеты `Project-S-1.4.0-macOS-ARM.dmg` (SHA256 `0a971fcd08ac66f5fc53c511ec09b2de1fb0a4d9a457ea947e2e85e21660f1b3`), `Project-S-1.4.0-macOS-ARM.dmg.sha256.txt`, `RELEASE_NOTES_1.4.0.md`. В релиз вошли редизайн интерфейса (1.4.0), работа с .docx (`format_docx`, стили `create_document`), скриптовые скиллы и удаление скиллов, исправление `send_file`.
+- Влияние: только версия, документация и публикация; схема БД v44, общий код и контракты не менялись относительно предыдущих коммитов. Документация (`README.md`, `UPDATES.md`, `DOCS/about.md`) переведена на 1.4.0.
+- Действие: `[ACTION: windows]` при следующей сборке — `git pull`, версия 1.4.0. `[ACTION: user]` — проверить установленную 1.4.0 в `/Applications/Project-S.app`.
+- Статус: done
 
 ### 2026-12-21 09:40 UTC — macOS
 - Ветка: `master`
