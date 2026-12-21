@@ -2,35 +2,40 @@
   /* ---- Поверхности и текст ---- */
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f5f5f7;
-  --sidebar: #f7f7f9;
-  --border: #e4e4e8;
-  --border-strong: #d2d2d8;
-  --hairline: rgba(0, 0, 0, .08);
-  --text: #1d1d1f;
-  --text-muted: #6e6e73;
+  --surface-2: #f4f6fa;
+  --surface-3: #edf1f6;
+  --sidebar: #f6f7fa;
+  --border: #e3e8ef;
+  --border-strong: #cdd6e1;
+  --hairline: rgba(16, 24, 40, .08);
+  --text: #182231;
+  --text-muted: #667385;
+  --text-soft: #8a95a5;
 
   /* ---- Акценты и семантика ---- */
   --accent: #376a9f;
-  --accent-hover: #2e5a88;
-  --accent-soft: #e9eff6;
+  --accent-hover: #2f5c8a;
+  --accent-active: #284f77;
+  --accent-soft: #e8f0f8;
+  --accent-tint: rgba(55, 106, 159, .14);
   --builtin-project-color: #6c5ce7;
   --toolbar: #182533;
-  --canvas: #fcf8ef;
-  --panel: #f2f2f2;
-  --danger: #ff3b30;
-  --danger-hover: #e0342a;
+  --toolbar-hi: #1f3145;
+  --canvas: #f3f5f9;
+  --panel: #f4f6fa;
+  --danger: #e5484d;
+  --danger-hover: #cf3d42;
   --danger-soft: #fff5f5;
-  --danger-tint: #ffd7d4;
-  --warn: #ff9500;
-  --ok: #34c759;
+  --danger-tint: #ffd6d3;
+  --warn: #e08a00;
+  --ok: #2fa468;
 
   /* ---- Тёмный shell (topbar / sidebar) ---- */
-  --sidebar-text: rgba(255, 255, 255, .90);
-  --sidebar-muted: rgba(255, 255, 255, .55);
+  --sidebar-text: rgba(255, 255, 255, .92);
+  --sidebar-muted: rgba(255, 255, 255, .52);
   --sidebar-hover: rgba(255, 255, 255, .07);
   --sidebar-selected: rgba(255, 255, 255, .14);
-  --sidebar-border: rgba(255, 255, 255, .10);
+  --sidebar-border: rgba(255, 255, 255, .09);
   --sidebar-ghost: #22303f;
 
   /* ---- Типографика ---- */
@@ -40,13 +45,13 @@
   --fs-control: 12px;
   --fs-base: 13px;
   --fs-heading: 15px;
-  --fs-heading-lg: 17px;
+  --fs-heading-lg: 18px;
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
-  --lh-tight: 1.35;
+  --lh-tight: 1.3;
   --lh-base: 1.45;
-  --lh-loose: 1.5;
+  --lh-loose: 1.55;
 
   /* ---- Отступы (4/8/12/16/20/24/32) ---- */
   --sp-1: 4px;
@@ -57,37 +62,43 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* ---- Скругления (6/8/10/12/999) ---- */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
+  /* ---- Скругления ---- */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius: 9px;
+  --radius-md: 11px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-pill: 999px;
 
-  /* ---- Тени (2 уровня + pop) ---- */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .05);
-  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 1px 3px rgba(0, 0, 0, .05);
-  --shadow-pop: 0 20px 60px rgba(0, 0, 0, .35);
-  --shadow-menu: 0 8px 28px rgba(0, 0, 0, .18);
+  /* ---- Тени ---- */
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05);
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 16px -8px rgba(16, 24, 40, .12);
+  --shadow-pop: 0 24px 70px rgba(10, 18, 30, .30), 0 4px 14px rgba(10, 18, 30, .12);
+  --shadow-menu: 0 12px 32px rgba(10, 18, 30, .18), 0 2px 6px rgba(10, 18, 30, .08);
 
   /* ---- Контролы и иконки ---- */
   --control-h: 28px;
-  --control-h-lg: 30px;
+  --control-h-lg: 32px;
   --icon-sm: 14px;
   --icon: 16px;
   --panel-head-h: 56px;
 
-  /* ---- Фокус, сегменты, overlay, переходы ---- */
-  --focus-ring: 0 0 0 3px rgba(55, 106, 159, .22);
-  --focus-ring-strong: 0 0 0 3px rgba(55, 106, 159, .35);
-  --seg-bg: #e9e9ee;
+  /* ---- Фокус, сегменты, overlay, движение ---- */
+  --focus-ring: 0 0 0 3px rgba(55, 106, 159, .24);
+  --focus-ring-strong: 0 0 0 3px rgba(55, 106, 159, .38);
+  --seg-bg: #e9edf3;
   --seg-active: #ffffff;
-  --overlay: rgba(0, 0, 0, .35);
-  --overlay-soft: rgba(0, 0, 0, .25);
-  --selection: rgba(55, 106, 159, .18);
-  --dur: 140ms;
-  --ease: cubic-bezier(.4, 0, .2, 1);
+  --overlay: rgba(9, 16, 26, .42);
+  --overlay-soft: rgba(9, 16, 26, .28);
+  --selection: rgba(55, 106, 159, .20);
+  --dur: 170ms;
+  --dur-fast: 120ms;
+  --dur-slow: 260ms;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* ---- Инсеты окна (macOS traffic lights) ---- */
   --traffic-light-inset: 14px;

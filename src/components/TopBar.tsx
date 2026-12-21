@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type CSSProperties, type MouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import logo from "../assets/logo.svg";
 import * as ipc from "../api/ipc";
@@ -169,7 +169,10 @@ export default function TopBar({ tab, onTab, onSettings, onSearch }: Props) {
       <div className="topbar-left" data-tauri-drag-region onMouseDown={onDragMouseDown}>
         <img className="app-logo" src={logo} alt="" data-tauri-drag-region onMouseDown={onDragMouseDown} />
       </div>
-      <nav className="tabs">
+      <nav
+        className="tabs"
+        style={{ "--tabs-i": tab === "projects" ? 0 : tab === "harness" ? 1 : 2 } as CSSProperties}
+      >
         <button
           className={tab === "projects" ? "tab active" : "tab"}
           onClick={() => onTab("projects")}

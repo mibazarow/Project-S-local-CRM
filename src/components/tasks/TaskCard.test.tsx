@@ -168,7 +168,7 @@ describe("TaskCard priority toggle", () => {
     expect(card.className).toContain("overdue");
   });
 
-  it("the stylesheet keeps overdue pink, gives priority a red border on white, and uses the beige column", () => {
+  it("the stylesheet keeps overdue pink, gives priority a red border on white, and uses the cool column", () => {
     const css = readAppCss();
     const priority = css.match(/\.task-card\.priority \{[^}]*\}/);
     expect(priority, "the priority rule must exist").not.toBeNull();
@@ -182,7 +182,7 @@ describe("TaskCard priority toggle", () => {
     expect(both![0]).toContain("background: var(--danger-soft)");
     const column = css.match(/\.task-col \{[^}]*\}/);
     expect(column, "the kanban column rule must exist").not.toBeNull();
-    expect(column![0]).toContain("#fbeeda");
+    expect(column![0]).toContain("#eef2f7");
     const foot = css.match(/\.task-card \.task-foot \{[^}]*\}/);
     expect(foot, "the task footer rule must exist").not.toBeNull();
     expect(foot![0]).toContain("margin-top: 10px");

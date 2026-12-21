@@ -50,13 +50,15 @@ describe("chat background pattern", () => {
     expect(aside.classList.contains("chat-pattern")).toBe(false);
   });
 
-  it("the stylesheet paints the pattern full width repeating downward on chat-pattern", () => {
+  it("the stylesheet paints a clean gradient canvas with a faint dot grid on chat-pattern", () => {
     const css = readAppCss();
     const rule = css.match(/\.chat\.chat-pattern \{[^}]*\}/);
     expect(rule, "the chat-pattern rule must exist").not.toBeNull();
-    expect(rule![0]).toContain('background-image: url("../assets/pattern.png")');
-    expect(rule![0]).toContain("background-repeat: repeat-y");
-    expect(rule![0]).toContain("background-size: 100% auto");
+    expect(rule![0]).toContain("background-image: radial-gradient(");
+    expect(rule![0]).toContain("linear-gradient(180deg");
+    expect(rule![0]).not.toContain("pattern.png");
+    expect(rule![0]).toContain("background-repeat: repeat, no-repeat");
+    expect(rule![0]).toContain("background-size: 22px 22px, 100% 100%");
   });
 });
 

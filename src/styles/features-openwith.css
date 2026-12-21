@@ -1,11 +1,11 @@
 /* ---------- «Открыть в редакторе» (open-with chooser) ---------- */
 
-.open-with-modal { width: 420px; }
+.open-with-modal { width: 430px; }
 .open-with-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .open-with-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: 5px;
   max-height: 300px;
   overflow-y: auto;
 }
@@ -15,26 +15,27 @@
   gap: var(--sp-2);
   text-align: left;
   font-size: var(--fs-base);
-  padding: var(--sp-2) var(--sp-3);
+  padding: 9px 12px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), transform var(--dur-fast) var(--ease-out);
 }
-.open-with-item:hover:not(:disabled) { background: var(--surface-2); }
+.open-with-item:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+.open-with-item:active:not(:disabled) { transform: scale(.99); }
 .open-with-item:disabled { opacity: .6; }
-.open-with-item.remembered { border-color: var(--accent); }
+.open-with-item.remembered { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .ow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ow-badge {
   flex-shrink: 0;
   font-size: var(--fs-meta);
-  color: var(--accent);
+  color: var(--accent-hover);
   background: var(--accent-soft);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--sp-1);
+  border-radius: 6px;
+  padding: 2px 6px;
 }
 .ow-badge.remembered { color: var(--text-muted); background: var(--surface-2); }
 .ow-remember { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); color: var(--text-muted); }
 .open-with-actions { display: flex; justify-content: flex-end; }
 .open-with-empty { font-size: var(--fs-base); color: var(--text-muted); }
-

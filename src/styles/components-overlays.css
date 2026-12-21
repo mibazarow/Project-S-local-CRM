@@ -7,96 +7,56 @@
   z-index: 1000;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: var(--sp-2);
   pointer-events: none;
 }
 .toast {
-  max-width: 360px;
-  padding: var(--sp-2) var(--sp-3);
+  max-width: 380px;
+  padding: 9px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-menu);
   font-size: var(--fs-control);
   line-height: var(--lh-base);
   color: var(--text);
+  animation: toast-in var(--dur-slow) var(--ease-out);
 }
 .toast.ok { border-left: 3px solid var(--ok); }
 .toast.err {
   border-color: var(--danger-tint);
   border-left: 3px solid var(--danger);
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-hover);
 }
 
-/* ---------- Баннер загрузки модели эмбеддингов (разово, после онбординга) ---------- */
-
-.embed-model-banner {
-  position: fixed;
-  left: var(--sp-4);
-  bottom: var(--sp-4);
-  z-index: 990;
-  width: 320px;
-  padding: var(--sp-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-menu);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-.embed-model-banner.error {
-  border-color: var(--danger-tint);
-  border-left-color: var(--danger);
-  background: var(--danger-soft);
-}
-.embed-model-banner-title {
-  font-size: var(--fs-control);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-base);
-  color: var(--text);
-}
-.embed-model-banner.error .embed-model-banner-title { color: var(--danger); }
-.embed-model-banner-meta {
-  font-size: var(--fs-meta);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
-.embed-model-progress {
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--seg-bg);
-  overflow: hidden;
-}
-.embed-model-progress-fill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  transition: width var(--dur) var(--ease);
-}
-.embed-model-banner-actions { display: flex; gap: var(--sp-2); }
-
-/* ---------- Контекстное меню файлов ---------- */
+/* ---------- Контекстное меню ---------- */
 
 .context-menu {
   position: fixed;
   z-index: 1100;
   min-width: 210px;
-  padding: var(--sp-1);
+  padding: 5px;
   display: flex;
   flex-direction: column;
+  gap: 1px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-menu);
+  transform-origin: top left;
+  animation: menu-in var(--dur) var(--ease-out);
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: scale(.96) translateY(-3px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 .context-menu-item {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
+  padding: 6px 10px;
   border: none;
   border-radius: var(--radius-sm);
   background: none;
@@ -104,9 +64,10 @@
   font-size: var(--fs-control);
   text-align: left;
   white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .context-menu-item:hover:not(:disabled) { background: var(--accent); color: #fff; }
-.context-menu-item:disabled { color: var(--text-muted); cursor: default; }
+.context-menu-item:disabled { color: var(--text-muted); cursor: default; opacity: .6; }
 .context-menu-item .cm-icon { display: inline-flex; width: var(--icon-sm); justify-content: center; flex-shrink: 0; }
 
 /* ---------- Асинхронное подтверждение опасных действий ---------- */
@@ -115,27 +76,30 @@
   position: fixed;
   inset: 0;
   background: var(--overlay);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1200;
+  animation: overlay-in var(--dur) var(--ease-out);
 }
 .confirm-dialog {
-  width: 380px;
+  width: 390px;
   background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
   padding: var(--sp-5) var(--sp-6);
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
+  animation: dialog-in var(--dur-slow) var(--ease-out);
 }
-.confirm-dialog h3 { font-size: var(--fs-heading); font-weight: var(--fw-semibold); }
+.confirm-dialog h3 { font-size: var(--fs-heading); font-weight: 600; letter-spacing: -.01em; }
 .confirm-message { font-size: var(--fs-base); line-height: var(--lh-loose); color: var(--text-muted); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 .primary-btn.danger { background: var(--danger); }
-.primary-btn.danger:hover { background: var(--danger-hover); }
-
+.primary-btn.danger:hover:not(:disabled) { background: var(--danger-hover); }
 
 /* ---------- Баннер доступного обновления ---------- */
 
@@ -149,11 +113,12 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-menu);
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
+  animation: panel-in var(--dur-slow) var(--ease-out);
 }
 .update-banner-title {
   padding-right: 18px;
@@ -184,5 +149,7 @@
   line-height: 1;
   cursor: pointer;
   padding: 2px 4px;
+  border-radius: 4px;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
-.update-banner-close:hover { color: var(--text); }
+.update-banner-close:hover { color: var(--text); background: var(--surface-2); }

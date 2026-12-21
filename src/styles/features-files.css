@@ -1,12 +1,12 @@
-/* ---------- Файловое дерево (портировано из design/styles.css) ---------- */
+/* ---------- Файловое дерево ---------- */
 
 .file-tree {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
-  padding: var(--sp-1);
-  max-width: 640px;
+  padding: 6px;
+  max-width: 680px;
 }
 
 .tree-node { list-style: none; }
@@ -14,61 +14,105 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: var(--control-h);
-  padding: var(--sp-1) var(--sp-2);
+  min-height: 32px;
+  padding: 5px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background .12s;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
-.tree-row:hover { background: rgba(0, 0, 0, .045); }
+.tree-row:hover { background: var(--surface-2); }
 .tree-row.selected { background: var(--accent-soft); }
+.tree-row.selected .label { color: var(--accent-hover); font-weight: 500; }
 .tree-row .icon { color: var(--text-muted); flex-shrink: 0; display: flex; }
 .tree-row .label { font-size: var(--fs-base); }
 .tree-row .tag {
   margin-left: auto;
   font-size: var(--fs-meta);
-  color: var(--text-muted);
+  color: var(--text-soft);
+  text-transform: uppercase;
+  letter-spacing: .03em;
 }
 .tree-children.nested { padding-left: var(--sp-4); margin-left: var(--sp-2); border-left: 1px solid var(--border); }
 .tree-children.root { padding-left: 0; }
-.chev { color: var(--text-muted); display: flex; align-items: center; transition: transform .12s; }
+.chev { color: var(--text-soft); display: flex; align-items: center; transition: transform var(--dur) var(--ease-out); }
 .tree-row.open .chev { transform: rotate(90deg); }
-.tree-row .folder-label { font-weight: var(--fw-medium); }
+.tree-row .folder-label { font-weight: 500; }
 .tree-row .icon.folder-icon svg { width: 18px; height: 18px; }
 
 /* переключатель вида файлов */
-.view-toggle { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
-.vt { border: none; background: var(--surface); padding: var(--sp-1) var(--sp-2); color: var(--text-muted); cursor: pointer; display: flex; align-items: center; }
+.view-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); box-shadow: var(--shadow-sm); }
+.vt { border: none; background: var(--surface); padding: 5px 8px; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 .vt + .vt { border-left: 1px solid var(--border); }
-.vt:hover { background: var(--surface-2); }
+.vt:hover { background: var(--surface-2); color: var(--text); }
 .vt.active { background: var(--accent); color: #fff; }
 
 /* хлебные крошки: отображение + переход вверх по клику (вид сетки) */
-.crumbs { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--hairline); font-size: var(--fs-control); background: transparent; }
-.crumb { color: var(--accent); font-size: var(--fs-control); padding: 2px var(--sp-1); border-radius: var(--radius-xs); }
-.crumb-link { border: none; background: none; cursor: pointer; font: inherit; }
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 20px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: var(--fs-control);
+  background: var(--surface);
+  min-height: 34px;
+}
+.crumb { color: var(--accent); font-size: var(--fs-control); padding: 3px 7px; border-radius: 6px; }
+.crumb:last-child { color: var(--text); font-weight: 500; }
+.crumb-link { border: none; background: none; cursor: pointer; font: inherit; transition: background-color var(--dur-fast) var(--ease); }
 .crumb-link:hover { background: var(--accent-soft); }
-.crumb-sep { color: var(--text-muted); }
+.crumb-sep { color: var(--text-soft); }
 .crumb-home { display: inline-flex; align-items: center; }
 
 /* плитка */
-.file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--sp-3); }
-.tile { position: relative; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius-md); padding: var(--sp-4) var(--sp-3) var(--sp-3); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); cursor: pointer; box-shadow: var(--shadow-sm); }
-.tile:hover { border-color: var(--accent); background: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, .10); transform: translateY(-1px); }
-.tile.selected { border-color: var(--accent); background: var(--accent-soft); }
-.tile-icon { color: var(--text-muted); }
+.file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: var(--sp-3); }
+.tile {
+  position: relative;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-4) var(--sp-3) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
+              box-shadow var(--dur-slow) var(--ease), transform var(--dur) var(--ease-out);
+}
+.tile:hover { border-color: rgba(55, 106, 159, .35); box-shadow: var(--shadow); }
+.tile.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.tile-icon { color: var(--text-muted); transition: transform var(--dur) var(--ease-out); }
 .tile-icon svg { width: 26px; height: 26px; }
-.tile-icon.folder-icon svg { width: 36px; height: 36px; }
-.tile .label { font-size: var(--fs-control); text-align: center; word-break: break-word; }
-.tile .tag { font-size: var(--fs-meta); color: var(--text-muted); }
+.tile-icon.folder-icon svg { width: 38px; height: 38px; }
+
+.tile .label { font-size: var(--fs-control); font-weight: 500; text-align: center; word-break: break-word; }
+.tile .tag { font-size: var(--fs-meta); color: var(--text-soft); text-transform: uppercase; letter-spacing: .03em; }
 
 /* файловые операции: hover-действия, переименование, тулбар, ошибки */
-.tree-row .row-actions { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.tree-row .row-actions { margin-left: auto; display: flex; gap: 1px; opacity: 0; transform: translateX(3px); transition: opacity var(--dur-fast) var(--ease), transform var(--dur) var(--ease-out); }
 .tree-row:hover .tag { display: none; }
-.tree-row:hover .row-actions, .tree-row.selected .row-actions { opacity: 1; }
+.tree-row:hover .row-actions, .tree-row.selected .row-actions { opacity: 1; transform: none; }
 .mini-btn.danger:hover { color: var(--danger); }
-.tile-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
-.tile:hover .tile-actions, .tile.selected .tile-actions { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover .tile-icon { transform: scale(1.04); }
+}
+.tile-actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, .9);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease-out);
+}
+.tile:hover .tile-actions, .tile.selected .tile-actions, .tile:focus-within .tile-actions { opacity: 1; transform: none; }
 .tile .rename-input { font-size: var(--fs-control); width: 90%; }
 .tree-toolbar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 /* переключатель вида в тулбаре: та же высота, что у кнопок создания */
@@ -86,4 +130,3 @@
   outline-offset: -2px;
 }
 .file-tree .tree-row.dragging { opacity: .45; }
-

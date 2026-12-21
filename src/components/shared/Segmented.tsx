@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -26,8 +26,21 @@ export default function Segmented<T extends string>({
   buttonClassName = "seg",
   title,
 }: Props<T>) {
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
   return (
-    <div className={wrapperClassName} title={title}>
+    <div
+      className={wrapperClassName}
+      title={title}
+      style={
+        {
+          "--seg-i": activeIndex,
+          "--seg-n": options.length,
+        } as CSSProperties
+      }
+    >
       {options.map((option) => (
         <button
           key={option.value}
