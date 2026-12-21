@@ -1,3 +1,23 @@
+<!-- markdownlint-disable MD033 -->
+<table>
+<tr>
+<td align="center">
+
+### ☕ Разработчику на кофе
+
+Проект бесплатный и открытый. Если он экономит тебе время — угости автора чашкой кофе.
+
+<a href="https://www.donationalerts.com/r/bazarow_ru"><img src="https://img.shields.io/badge/%E2%98%95%20%D0%BD%D0%B0%20%D0%BA%D0%BE%D1%84%D0%B5-bazarow__ru-ff5e5b?style=flat-square&labelColor=2b2b2b" alt="☕ на кофе — bazarow_ru"></a>
+&nbsp;
+<a href="https://www.donationalerts.com/r/bazarow_ru"><img src="https://img.shields.io/badge/DonationAlerts-%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C%20%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D1%83-0072ff?style=flat-square&labelColor=2b2b2b" alt="DonationAlerts"></a>
+
+[**donationalerts.com/r/bazarow_ru**](https://www.donationalerts.com/r/bazarow_ru)
+
+</td>
+</tr>
+</table>
+<!-- markdownlint-enable MD033 -->
+
 <p align="center">
   <img src="DOCS/assets/readme/hero.jpg" alt="Project-S — ваш бизнес, ваши данные, ваш AI-агент" width="960">
 </p>
