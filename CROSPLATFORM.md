@@ -162,12 +162,12 @@ scp -r "win:C:/path/Project-S/src-tauri/target/release/bundle" ./artifacts/windo
 ## 5. Текущее состояние (обновлять при изменениях)
 
 - **Разработка продукта — только на macOS.** Windows/Linux: порт, платформенный слой, сборка.
-- Версия: **1.4.1**, macOS опубликована; Windows 1.3.x — позже (VM недоступна), актуальная опубликованная для Windows — 1.2.1.
+- Версия: **1.4.2**, macOS опубликована; Windows 1.3.x — позже (VM недоступна), актуальная опубликованная для Windows — 1.2.1.
 - Ветка: **master**; remotes: `origin` — GitVerse (основной), `github` — GitHub (зеркало кода и релизов).
 - Схема БД: **v44**.
 - Встроенных скиллов: **38**.
 - Модель эмбеддингов: **не в git и не в бандле** (с 1.0.3); ~300 МБ, приложение скачивает разово после онбординга (UI-прогресс, повтор при ошибке); без неё — только FTS-поиск.
-- macOS: рабочая сборка, aarch64. **Релиз 1.4.1 (актуальный) опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.4.1 (tag `v1.4.1`, commit `efb9a84`); ассеты `Project-S-1.4.1-macOS-ARM.dmg` — 21 653 121 Б, SHA256 `848f18123d96c41c3aec1d3d47602eaafb6c310df0a7864c2c934965a8920746`, `.sha256.txt`, `RELEASE_NOTES_1.4.1.md`. В 1.4.1 окно запускается без блокировки startup, индексация эмбеддингов стартует в фоне через 120 с, ONNX ограничен 2/1 потоками; сняты лимиты длины чтения агента и production-лимит шагов. Установлен в `/Applications/Project-S.app` (`CFBundleShortVersionString` = 1.4.1, ad-hoc `app.project-s.ru`). Проверено: первые 5 с CPU 0%, после 120 с индексация запустилась, CPU около 193%. Зеркало на GitVerse не сделано: в этом каталоге remote только GitHub.
+- macOS: рабочая сборка, aarch64. **Релиз 1.4.2 (актуальный) опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.4.2 (tag `v1.4.2`, commit `8378349`); ассеты `Project-S-1.4.2-macOS-ARM.dmg` — 21 644 278 Б, SHA256 `e1a1f9baacb8031b9001ca3098362ed577e20965eb115a22517e31c8ef3c4602`, `.sha256.txt`, `RELEASE_NOTES_1.4.2.md`. В 1.4.2 ошибки приложения и инструментов показываются человекочитаемо, а блокировка SQLite во время индексации объясняется без сырого технического текста; технические детали сохраняются в логах. Установлен в `/Applications/Project-S.app` (`CFBundleShortVersionString` = 1.4.2, ad-hoc `app.project-s.ru`). Зеркало на GitVerse не сделано: в этом каталоге remote только GitHub.
 - macOS, предыдущий релиз. **Публичный релиз 1.3.5 опубликован на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.3.5 (tag `v1.3.5`, commit `749a774`); ассеты `Project-S-1.3.5-macOS-ARM.dmg` — 21 717 952 Б, SHA256 `de57daade3fd36dd483184e70bc4a9cbe79bf697d46862f531915bb6bca971c6`, `.sha256.txt`, `RELEASE_NOTES_1.3.5.md`. Зеркало на GitVerse не сделано.
 - Релиз 1.2.1 (для истории): **на GitVerse:** https://gitverse.ru/mibazarow/Project-S-local-CRM/releases/tag/v1.2.1 (tag `v1.2.1`, commit `a5082f6`, release id `548946225`) **и зеркалён на GitHub:** https://github.com/mibazarow/Project-S-local-CRM/releases/tag/v1.2.1 (release id `426455599`, те же 5 ассетов). Ассет `Project-S-1.2.1-macOS-ARM.dmg` — 21 716 067 байт, SHA256 `b4de296e7de45f06ad0c3eb6fa71f018d710b356eaa07d422339aa532ee89b96`; контрольная сумма отдельным `.sha256.txt`. Сборка ad-hoc с постоянным идентификатором `app.project-s.ru`, не нотаризована; 1.2.1 установлен в `/Applications/Project-S.app`.
 - Windows: **рабочая сборка 1.2.1 собрана 2026-10-28 на `a5082f6`** скриптом `scripts/windows/build.ps1`. ZIP для GitVerse `Project-S-1.2.1-Windows-x64-Setup.zip` — 14 518 651 байт, SHA256 `91df51779957ba72589d4a05a6b1b694be5bef702f88dfb074978cb289a0890b`; внутри NSIS `Project-S 1.2.1 Windows x64 Setup.exe` — 14 535 129 байт, SHA256 `782d486685d7c46656f6127b0815ad33366fe2bdfcbfb8a78c20c9f82d42c8fd`. GitVerse не принимает `.exe`, поэтому в релизе ZIP. На Windows эмбеддинги считаются на CPU: CoreML EP запрашивается только на macOS. **1.2.1 не установлен**, GUI не запускался.
@@ -206,6 +206,14 @@ scp -r "win:C:/path/Project-S/src-tauri/target/release/bundle" ./artifacts/windo
 - Действие: <что сделать / user|macos> — или [DONE]
 - Статус: waiting | done
 ```
+
+### 2026-12-24 14:57 UTC — macOS
+- Ветка: `master`
+- Коммит: `8378349` (тег `v1.4.2`)
+- Сделано: версия поднята до **1.4.2**. Патч содержит человекочитаемые сообщения для ошибок приложения и инструментов, отдельное объяснение `database is locked` во время индексации и обновлённые подсказки. `scripts/check.sh`: Rust 1184 passed / 19 ignored, фронтенд 609, Clippy/tsc/Vite зелёные. Собран и установлен `/Applications/Project-S.app` версии 1.4.2. GitHub-релиз `v1.4.2` опубликован с `Project-S-1.4.2-macOS-ARM.dmg` (21 644 278 Б, SHA256 `e1a1f9baacb8031b9001ca3098362ed577e20965eb115a22517e31c8ef3c4602`), `.sha256.txt` и `RELEASE_NOTES_1.4.2.md`.
+- Влияние: общий Rust error handling и frontend-отображение ошибок; схема БД v44 и платформенные контракты не менялись. Для Windows при следующей пакетной сборке нужен `git pull` версии 1.4.2.
+- Действие: `[ACTION: windows]` при следующей пакетной сборке — `git pull`, пересборка; `[ACTION: user]` — проверить релиз и сообщение об индексации.
+- Статус: done
 
 ### 2026-12-24 07:45 UTC — macOS
 - Ветка: `master`
