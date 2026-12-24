@@ -66,6 +66,12 @@ fn load(model_dir: &Path) -> std::result::Result<Inner, String> {
     let env = environment()?;
     let mut builder = ort::session::Session::builder(env)
         .map_err(|e| format!("ort session builder: {e}"))?;
+    builder = builder
+        .with_intra_threads(2)
+        .map_err(|e| format!("ort intra threads: {e}"))?;
+    builder = builder
+        .with_inter_threads(1)
+        .map_err(|e| format!("ort inter threads: {e}"))?;
     // CoreML is a macOS-only provider; every other target keeps the default
     // CPU provider list. See `pin_cpu_only` for why macOS needs the pin.
     #[cfg(target_os = "macos")]

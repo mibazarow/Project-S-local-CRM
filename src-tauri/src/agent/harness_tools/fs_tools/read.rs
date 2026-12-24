@@ -9,21 +9,18 @@ use crate::{extract, fs_ops};
 use serde_json::{json, Value};
 use std::fs;
 
-const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
-
-// Envelope headroom for extracted documents: the JSON wrapper around the
-// content (keys, path, escaping) costs a little, so the extracted text is
-// capped below max_result_len to keep the capped envelope inside the limit.
-pub(crate) const EXTRACT_ENVELOPE_RESERVE: usize = 512;
-
 pub struct FsReadTool;
 
 impl Tool for FsReadTool {
+    fn max_result_len(&self) -> usize {
+        usize::MAX
+    }
+
     fn name(&self) -> &str {
         "fs_read"
     }
     fn description(&self) -> &str {
-        "Read a file anywhere on the machine (absolute, ~/ or working-dir-relative path). Text files are returned as-is; docx/xlsx/xlsm/pdf are extracted to text (extracted: true). Images and other binary or >2 MiB files are rejected."
+        "Read a file anywhere on the machine (absolute, ~/ or working-dir-relative path). Text files are returned as-is; docx/xlsx/xlsm/pdf are extracted to text (extracted: true). Images and other binary files are rejected."
     }
     fn parameters(&self) -> Value {
         json!({
@@ -60,12 +57,6 @@ impl Tool for FsReadTool {
         if meta.is_dir() {
             return Ok(ToolResult::err(ToolErrorCode::InvalidArgs, format!("{} is a directory", path.display())));
         }
-        if meta.len() > MAX_READ_BYTES {
-            return Ok(ToolResult::err(
-                ToolErrorCode::ExecutionError,
-                format!("{} is {} bytes, over the {}-byte read cap; use fs_grep or a narrower read", path.display(), meta.len(), MAX_READ_BYTES),
-            ));
-        }
         let ext = path
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
@@ -74,9 +65,8 @@ impl Tool for FsReadTool {
             return Ok(ToolResult::err(ToolErrorCode::ExecutionError, IMAGE_READ_HINT));
         }
         if matches!(extract::kind(&path), Some("docx") | Some("xlsx") | Some("pdf")) {
-            let max_chars = self.max_result_len() - EXTRACT_ENVELOPE_RESERVE;
             crate::agent::read_ledger::note_read(ctx, &path);
-            return match extract::extract_text(&path, max_chars) {
+            return match extract::extract_text(&path, usize::MAX) {
                 Ok(content) => Ok(ToolResult::ok(json!({
                     "path": path.display().to_string(),
                     "content": content,

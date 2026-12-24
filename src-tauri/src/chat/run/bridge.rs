@@ -31,9 +31,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::persist::persist_final_answer;
 use super::start::RunBridge;
 
-// A project-agent turn may chain several tool rounds; the cap is a safety
-// net, the real end is finish_task (SPEC 6.4).
-pub const MAX_STEPS: usize = 1000;
+// Runs end on finish/stop/cancel/watchdog; there is no step-count cap.
+pub const MAX_STEPS: usize = usize::MAX;
 // A confirmation left unanswered (user away) denies rather than hangs.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(600);
 // Slice the confirmation wait is polled in: short enough that a «Стоп»
@@ -583,6 +582,11 @@ mod tests {
     use std::fs;
     use std::sync::atomic::Ordering;
     use std::sync::Mutex;
+
+    #[test]
+    fn production_runs_have_no_step_count_cap() {
+        assert_eq!(MAX_STEPS, usize::MAX);
+    }
 
     #[test]
     fn run_temperature_is_fixed_per_agent_kind() {

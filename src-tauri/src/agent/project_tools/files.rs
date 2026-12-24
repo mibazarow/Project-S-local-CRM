@@ -14,11 +14,6 @@ use crate::{extract, fs_ops, search, undo};
 use serde_json::{json, Value};
 use std::path::Path;
 
-// Envelope headroom for extracted documents: the JSON wrapper around the
-// content (keys, path, escaping) costs a little, so the extracted text is
-// capped below max_result_len to keep the capped envelope inside the limit.
-const EXTRACT_ENVELOPE_RESERVE: usize = 512;
-
 pub struct SearchTool;
 
 impl Tool for SearchTool {
@@ -64,6 +59,10 @@ impl Tool for SearchTool {
 pub struct ReadFileTool;
 
 impl Tool for ReadFileTool {
+    fn max_result_len(&self) -> usize {
+        usize::MAX
+    }
+
     fn name(&self) -> &str {
         "read_file"
     }
@@ -107,8 +106,7 @@ impl Tool for ReadFileTool {
         }
         match extract::kind(&path) {
             Some("docx") | Some("xlsx") | Some("pdf") => {
-                let max_chars = self.max_result_len() - EXTRACT_ENVELOPE_RESERVE;
-                match extract::extract_text(&path, max_chars) {
+                match extract::extract_text(&path, usize::MAX) {
                     Ok(content) => Ok(ToolResult::ok(json!({
                         "relPath": rel,
                         "content": content,
@@ -536,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn read_file_extracts_documents_caps_and_rejects_images_and_binaries() {
+    fn read_file_extracts_documents_without_length_caps_and_rejects_images_and_binaries() {
         let env = setup("pt-docs");
         fs::create_dir_all(root(&env.wd).join("docs")).unwrap();
 
@@ -591,17 +589,14 @@ mod tests {
         assert!(!r.ok);
         assert_eq!(r.error.unwrap().code, "execution_error");
 
-        // max_chars cap: a long docx paragraph is cut to max_result_len
+        // Long documents are returned in full, without a result-length cap.
         fs::write(root(&env.wd).join("docs/long.docx"), docx_bytes(&"x".repeat(9_000))).unwrap();
         let r = ReadFileTool
             .execute(&json!({ "rel_path": "docs/long.docx" }), &env.ctx)
             .unwrap();
         assert!(r.ok, "{:?}", r.error);
         let data = r.data.unwrap();
-        assert_eq!(
-            data["content"].as_str().unwrap().chars().count(),
-            8_000 - EXTRACT_ENVELOPE_RESERVE
-        );
+        assert_eq!(data["content"].as_str().unwrap().chars().count(), 9_000);
         assert_eq!(data["extracted"], true);
         fs::remove_dir_all(&env.wd).unwrap();
     }

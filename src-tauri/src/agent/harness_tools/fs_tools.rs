@@ -45,7 +45,6 @@ use std::path::{Path, PathBuf};
 
 #[cfg(test)]
 mod tests {
-    use super::read::EXTRACT_ENVELOPE_RESERVE;
     use crate::agent::harness_tools::test_support::{exec, setup, tool};
     use crate::agent::tool::validate_args;
     use serde_json::{json, Value};
@@ -332,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn fs_read_extracts_documents_caps_and_rejects_images_and_binaries() {
+    fn fs_read_extracts_documents_without_length_caps_and_rejects_images_and_binaries() {
         let env = setup("ht-docs");
         let dir = env.wd.join("Harness").join("docs");
         fs::create_dir_all(&dir).unwrap();
@@ -380,16 +379,20 @@ mod tests {
         assert_eq!(err.code, "execution_error");
         assert!(err.message.contains("binary"), "{}", err.message);
 
-        // max_chars cap: a long docx paragraph is cut to max_result_len
+        // Long documents are returned in full, without a result-length cap.
         fs::write(dir.join("long.docx"), docx_bytes(&"y".repeat(9_000))).unwrap();
         let r = exec("fs_read", json!({ "path": "Harness/docs/long.docx" }), &env.ctx);
         assert!(r.ok, "{:?}", r.error);
         let data = r.data.unwrap();
-        assert_eq!(
-            data["content"].as_str().unwrap().chars().count(),
-            8_000 - EXTRACT_ENVELOPE_RESERVE
-        );
+        assert_eq!(data["content"].as_str().unwrap().chars().count(), 9_000);
         assert_eq!(data["extracted"], true);
+
+        // The old 2 MiB file-size cap is gone as well.
+        let large_len = 2 * 1024 * 1024 + 1;
+        fs::write(dir.join("large.txt"), vec![b'x'; large_len]).unwrap();
+        let r = exec("fs_read", json!({ "path": "Harness/docs/large.txt" }), &env.ctx);
+        assert!(r.ok, "{:?}", r.error);
+        assert_eq!(r.data.unwrap()["content"].as_str().unwrap().len(), large_len);
         fs::remove_dir_all(&env.wd).unwrap();
     }
 

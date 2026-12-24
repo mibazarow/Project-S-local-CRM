@@ -133,6 +133,10 @@ impl Tool for NotesListTool {
 pub struct NotesReadTool;
 
 impl Tool for NotesReadTool {
+    fn max_result_len(&self) -> usize {
+        usize::MAX
+    }
+
     fn name(&self) -> &str {
         "notes_read"
     }
@@ -792,6 +796,22 @@ mod tests {
         assert!(deleted.ok, "{:?}", deleted.error);
         let missing = exec("notes_read", json!({ "relPath": "идеи.md" }), &ctx);
         assert_eq!(missing.error.unwrap().code, "not_found");
+    }
+
+    #[test]
+    fn notes_read_returns_long_content_without_cap() {
+        let (_state, ctx) = setup("notes-tools-long-read");
+        let content = "я".repeat(9_000);
+        let created = exec(
+            "notes_create",
+            json!({ "relPath": "длинная.md", "content": content.clone() }),
+            &ctx,
+        );
+        assert!(created.ok, "{:?}", created.error);
+        let read = exec("notes_read", json!({ "relPath": "длинная.md" }), &ctx);
+        assert!(read.ok, "{:?}", read.error);
+        assert_eq!(read.data.unwrap()["content"].as_str().unwrap(), content);
+        std::fs::remove_dir_all(ctx.working_dir.unwrap()).unwrap();
     }
 
     // Vault folder management through the tools: mkdir, move, copy, plus the

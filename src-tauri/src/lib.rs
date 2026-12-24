@@ -201,7 +201,11 @@ pub fn run() {
                 let _ = notes::ensure(&wd);
                 open_journal(&state, &wd)?;
                 watcher::start(app.handle(), &state, &wd);
-                let _ = index::index_notes(&wd);
+                let index_wd = wd.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(120));
+                    let _ = index::index_notes(&index_wd);
+                });
                 *lock_recover(&state.mcp) = mcp::McpRegistry::start(&wd);
                 scheduler::start(app.handle().clone());
                 search_reindex::start_timer(app.handle().clone());
