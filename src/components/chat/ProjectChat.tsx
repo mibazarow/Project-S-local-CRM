@@ -308,7 +308,7 @@ export default function ProjectChat({ projectId, projectName }: Props) {
 
       {slice?.sendError && (
         <div className="chat-error">
-          {slice.sendError}
+          {toMessage(slice.sendError)}
           <br />
           {errorHint(slice.sendError)}
         </div>

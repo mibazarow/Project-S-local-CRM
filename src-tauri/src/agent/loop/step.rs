@@ -506,7 +506,7 @@ impl Run {
         err: &crate::error::AppError,
         steps: usize,
     ) -> AgentRunResult {
-        let answer = format!("{LLM_AFTER_TOOL_WARNING}\n{err}");
+        let answer = format!("{LLM_AFTER_TOOL_WARNING}\n{}", err.user_message());
         self.finish_run(hooks, "llm_error", steps, Some(answer))
     }
 

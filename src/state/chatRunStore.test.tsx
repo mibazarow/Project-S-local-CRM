@@ -67,6 +67,7 @@ import {
 } from "./chatRunStore";
 import ProjectItem from "../components/projects/ProjectItem";
 import type { ProjectDto } from "../api/types";
+import { DATABASE_BUSY_MESSAGE } from "../shared/errors";
 
 const delta = (p: unknown) => act(() => bus.agent?.(p));
 
@@ -158,6 +159,17 @@ describe("chatRunStore", () => {
     expect(getSlice(NOTES_KEY)?.run?.text).toBe("n");
     delta({ notes: true, chatId: 99, event: { type: "done", answer: "n", reason: "finish", reasoning: null } });
     expect(getSlice(NOTES_KEY)?.ready).toBe(true);
+  });
+
+  it("shows a readable message for a streamed database lock", () => {
+    dispatch({ type: "send", key: projectKey(1), text: "hello", attachments: [] });
+    delta({
+      projectId: 1,
+      chatId: 10,
+      event: { type: "error", code: "db", message: "database is locked" },
+    });
+    const items = getSlice(projectKey(1))?.items ?? [];
+    expect(items[items.length - 1]?.error).toBe(DATABASE_BUSY_MESSAGE);
   });
 
   it("routes agent-file events back through the chat id learned from agent events", () => {

@@ -193,7 +193,7 @@ function onAgentEvent(p: AgentEventPayload) {
     }
     case "error": {
       const wasLocal = slices[key]?.run?.local ?? false;
-      dispatch({ type: "runError", key, message: p.event.message, code: p.event.code });
+      dispatch({ type: "runError", key, message: toMessage(p.event), code: p.event.code });
       finishRun(key, wasLocal);
       break;
     }

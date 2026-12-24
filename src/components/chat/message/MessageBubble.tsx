@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { MarkdownMessage } from "../MarkdownMessage";
 import { BranchIcon, NoteIcon, PinIcon, RegenerateIcon, TaskIcon } from "../actions/icons";
 import { MessageAttachments } from "../attachments/MessageAttachments";
+import { toMessage } from "../../../shared/errors";
 import { PROVIDER_HINT, errorHint } from "../errorHint";
 import { CompactionNote, ReasoningBlock, StepsList } from "./MessageParts";
 import type { ChatItem, TranscriptActions } from "../chatTypes";
@@ -102,6 +103,7 @@ export const MessageRow = memo(function MessageRow({
   const canRegenerate =
     !!actions?.onRegenerate && item.role === "agent" && isLast && !hasRun && !item.retryable;
   const canRetry = !!actions?.onRetry && item.retryable && isLast && !hasRun;
+  const errorMessage = item.error ? toMessage(item.error) : null;
   const onPin = actions?.onPin;
   const onRegenerate = canRegenerate ? actions?.onRegenerate : undefined;
   const onBranch = actions?.onBranch;
@@ -196,9 +198,9 @@ export const MessageRow = memo(function MessageRow({
         <CompactionNote key={c.key} compaction={c} />
       ))}
       {item.note && <span className="note">{item.note}</span>}
-      {item.error && (
+      {errorMessage && (
         <div className={`error${item.retryable ? " timeout" : ""}`}>
-          {item.error}
+          {errorMessage}
           {item.retryable ? (
             canRetry && (
               <>
@@ -217,7 +219,7 @@ export const MessageRow = memo(function MessageRow({
           ) : (
             <>
               <br />
-              {errorHint(item.error)}
+              {errorHint(errorMessage)}
             </>
           )}
         </div>

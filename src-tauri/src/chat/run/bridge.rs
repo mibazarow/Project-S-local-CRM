@@ -183,7 +183,7 @@ fn run_agent_bridge(
                 notes: run.is_notes().then_some(true),
                 event: agent_loop::AgentEvent::Error {
                     code: "run".into(),
-                    message: e.to_string(),
+                    message: e.user_message(),
                 },
             },
         );

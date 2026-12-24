@@ -10,6 +10,7 @@ import { ChatComposer } from "../chat/composer/ChatComposer";
 import { useChatAttachments } from "../chat/attachments/useChatAttachments";
 import TodoPanel from "../chat/TodoPanel";
 import { dispatch, flushHeldQueue, sessionKey } from "../../state/chatRunStore";
+import { toMessage } from "../../shared/errors";
 import { UNTITLED } from "./shared";
 
 export function HarnessChatPanel({
@@ -166,7 +167,7 @@ export function HarnessChatPanel({
 
       {slice?.sendError && (
         <div className="chat-error">
-          {slice.sendError}
+          {toMessage(slice.sendError)}
           <br />
           {errorHint(slice.sendError)}
         </div>

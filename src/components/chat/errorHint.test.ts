@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EMBED_HINT, LOCAL_HINT, PROVIDER_HINT, errorHint, isEmbeddingError } from "./errorHint";
+import { DATABASE_BUSY_MESSAGE } from "../../shared/errors";
+import { EMBED_HINT, INDEXING_HINT, LOCAL_HINT, PROVIDER_HINT, errorHint, isEmbeddingError } from "./errorHint";
 
 describe("errorHint", () => {
   it("points an embedder failure at the embedding model, not the LLM", () => {
@@ -37,7 +38,8 @@ describe("errorHint", () => {
 
   it("does not blame the provider for explicit local/tool failures", () => {
     expect(errorHint("Ошибка инструмента: path escapes the project root")).toBe(LOCAL_HINT);
-    expect(errorHint("database is locked")).toBe(LOCAL_HINT);
+    expect(errorHint("database is locked")).toBe(INDEXING_HINT);
+    expect(errorHint(DATABASE_BUSY_MESSAGE)).toBe(INDEXING_HINT);
     expect(errorHint("permission denied")).toBe(LOCAL_HINT);
   });
 

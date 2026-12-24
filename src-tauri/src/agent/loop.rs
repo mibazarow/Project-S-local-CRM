@@ -196,7 +196,7 @@ fn run_inner(
             Err(e) => {
                 hooks.emit(AgentEvent::Error {
                     code: e.code().to_string(),
-                    message: e.to_string(),
+                    message: e.user_message(),
                 });
                 return Err(e);
             }

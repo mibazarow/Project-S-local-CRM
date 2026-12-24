@@ -246,7 +246,7 @@ export default function NotesChat() {
 
       {slice?.sendError && (
         <div className="chat-error">
-          {slice.sendError}
+          {toMessage(slice.sendError)}
           <br />
           {errorHint(slice.sendError)}
         </div>
